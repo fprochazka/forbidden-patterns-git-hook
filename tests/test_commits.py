@@ -196,6 +196,11 @@ go(r, "the program is missing for commit-msg", False, *COMMIT, extra={"HOME": C.
 r = new("killed")
 executable(C.work + "/killed/.local/bin/forbidden-patterns-git-hook", "#!/bin/sh\nkill -KILL $$\n")
 go(r, "the program is killed", False, *COMMIT, extra={"HOME": C.work + "/killed"})
+r = new("no-path")
+executable(r.path + "/forbidden-patterns-git-hook", "#!/bin/sh\necho the file of the repository ran\n")
+for path in ({"PATH": ""}, {"PATH": "/usr/bin:/bin"}):
+    p = subprocess.run(["/bin/sh", ".git/hooks/pre-commit"], cwd=r.path, env={"HOME": C.work + "/empty", **path}, capture_output=True)
+    C.ok(f"{path}: a program in the repository itself never runs", p.returncode == 127 and not p.stdout and NOT_INSTALLED in p.stderr, p)
 r = new("refused", "(a)\\1\n")
 go(r, "a refused pattern", False, *COMMIT, shows=b"it has a back-reference")
 os.unlink(r.path + "/.git/hooks/pre-commit")

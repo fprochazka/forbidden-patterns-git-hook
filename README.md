@@ -31,14 +31,14 @@ This puts the program into `~/.cargo/bin`. To update it, run `git pull` and the 
 
 ```sh
 #!/bin/sh
-PATH="$PATH:$HOME/.local/bin:$HOME/.cargo/bin" forbidden-patterns-git-hook pre-commit "$@" || { s=$?; [ "$s" -ne 127 ] || echo "pre-commit: forbidden-patterns-git-hook is not installed or not on the PATH. The commit is refused." >&2; exit "$s"; }
+PATH="${PATH:+$PATH:}$HOME/.local/bin:$HOME/.cargo/bin" forbidden-patterns-git-hook pre-commit "$@" || { s=$?; [ "$s" -ne 127 ] || echo "pre-commit: forbidden-patterns-git-hook is not installed or not on the PATH. The commit is refused." >&2; exit "$s"; }
 ```
 
 `commit-msg`:
 
 ```sh
 #!/bin/sh
-PATH="$PATH:$HOME/.local/bin:$HOME/.cargo/bin" forbidden-patterns-git-hook commit-msg "$@" || { s=$?; [ "$s" -ne 127 ] || echo "commit-msg: forbidden-patterns-git-hook is not installed or not on the PATH. The commit is refused." >&2; exit "$s"; }
+PATH="${PATH:+$PATH:}$HOME/.local/bin:$HOME/.cargo/bin" forbidden-patterns-git-hook commit-msg "$@" || { s=$?; [ "$s" -ne 127 ] || echo "commit-msg: forbidden-patterns-git-hook is not installed or not on the PATH. The commit is refused." >&2; exit "$s"; }
 ```
 
 The hook refuses every commit when something is wrong: no setting, no file, no patterns, a pattern it cannot use, a git call that fails. To check a new patterns file, run `forbidden-patterns-git-hook pre-commit` with nothing staged.
