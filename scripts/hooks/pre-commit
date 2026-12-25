@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Blocks a commit whose staged additions contain a private identifier.
+#
+# The patterns live outside the repository, because writing them down here would publish exactly the
+# strings the guard exists to keep out. The path comes from git config, so it never appears in a
+# tracked file either:
+#
+#   git config hooks.forbiddenPatternsFile <path to a file outside this repo>
+#
+# One extended regex per line, blank lines and # comments ignored, matched case-insensitively.
+# The hook checks the text of added lines only: no file names, and a binary file only if a diff or
+# textconv driver turns it into text.
+# The hook fails closed: no patterns file means no commit, and a check that fails midway means none either.
+
+set -uo pipefail
+
+patterns_file=$(git config --get hooks.forbiddenPatternsFile || true)
+
+if [ -z "$patterns_file" ] || [ ! -f "${patterns_file/#\~/$HOME}" ]; then
+  echo "pre-commit: no forbidden-patterns file, refusing to check the commit." >&2
+  echo "pre-commit: write one extended regex per line to a file outside this repo, then run: git config hooks.forbiddenPatternsFile <path to that file>" >&2
+  exit 1
+fi
+patterns_file="${patterns_file/#\~/$HOME}"
+
+# Each entry is <line number>:<pattern>.
+if ! patterns=$(grep -anvE '^[[:space:]]*(#|$)' -- "$patterns_file") || [ -z "$patterns" ]; then
+  echo "pre-commit: the forbidden-patterns file holds no patterns, refusing to check the commit." >&2
+  echo "pre-commit: write one extended regex per line to $patterns_file, or unset hooks.forbiddenPatternsFile to disable the guard." >&2
+  exit 1
+fi
+
+# Prints the staged diff twice: the raw text, then the text as external diff and textconv drivers
+# show it. A driver can hide a name that is in the file, or reveal one in a file that git calls binary.
+staged_diff() {
+  local options=(--cached --unified=0 --no-color --no-relative --src-prefix=a/ --dst-prefix=b/)
+  if ! { git diff "${options[@]}" --no-ext-diff --no-textconv && git diff "${options[@]}"; }; then
+    echo "pre-commit: reading the staged diff failed, see the errors above. A diff or textconv driver from the git config can be the cause." >&2
+    return 1
+  fi
+}
+
+# Prints the text of every added line and nothing else, so that ^ and $ in a pattern keep their
+# meaning. Given a file with line numbers of that text, reports those lines instead.
+added_lines() {
+  # shellcheck disable=SC2016
+  local walk='
+    function added(text,   message) {
+      count++
+      if (!reporting) { print text; return }
+      if (!(count in matched)) return
+      delete matched[count]
+      message = "pre-commit: forbidden identifier in " file ":" lineno ": " text
+      if (message in reported) return
+      reported[message] = 1
+      hits++
+      print message
+    }
+    function fail() { failed = 1; exit 2 }
+
+    BEGIN { reporting = ARGC > 2; lineno = 1 }
+    reporting && FNR == NR { matched[$0 + 0] = 1; next }
+
+    # The hunk header says how many lines follow. Their look does not tell: "++ b/x" added to a file
+    # reads "+++ b/x" in the diff.
+    old_left > 0 || new_left > 0 {
+      mark = substr($0, 1, 1)
+      if (mark == "+") { new_left--; added(substr($0, 2)); lineno++ }
+      else if (mark == "-") old_left--
+      else if (mark == " " || mark == "") { old_left--; new_left--; lineno++ }
+      else if (mark != "\\") fail()
+      if (old_left < 0 || new_left < 0) fail()
+      next
+    }
+    /^@@/ {
+      if ($0 !~ /^@@ -[0-9]+(,[0-9]+)? \+[0-9]+(,[0-9]+)? @@/) fail()
+      old_left = split($2, range, ",") > 1 ? range[2] + 0 : 1
+      new_left = split($3, range, ",") > 1 ? range[2] + 0 : 1
+      lineno = range[1] + 0
+      next
+    }
+    /^\+\+\+ / { file = substr($0, 5); sub(/^b\//, "", file); sub(/^"b\//, "\"", file); sub(/\t$/, "", file); next }
+    # Only an external diff driver prints an added line outside a hunk.
+    /^\+/ { added(substr($0, 2)); lineno++ }
+
+    END {
+      if (failed || old_left > 0 || new_left > 0) exit 2
+      for (line in matched) exit 2
+      if (reporting) print "pre-commit: " hits " staged line(s) match a forbidden pattern. Remove them, or amend the pattern file if the match is wrong."
+    }'
+  # Bash drops NUL bytes from the text it reads and awk versions differ on them, so they go first.
+  staged_diff | tr -d '\0' | LC_ALL=C awk "$walk" "$@" -
+}
+
+refuse() {
+  echo "pre-commit: checking the staged changes failed, refusing the commit." >&2
+  exit 1
+}
+
+text_file=$(mktemp) || refuse
+if [ ! -f "$text_file" ] || [ -L "$text_file" ]; then refuse; fi
+trap 'rm -f -- "$text_file"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# cat writes the file, because gawk only warns and returns 0 when the disk is full at its last write.
+added_lines | cat >"$text_file" || refuse
+
+# One grep per pattern, because one grep for all of them can lose a match: GNU grep 3.11 finds "bb" with
+# b$ alone, but not with b$ and (\<b)+ together.
+matches=""
+set -f
+IFS=$'\n'
+for entry in $patterns; do
+  # The exit codes of grep and cut come out as the last line, because bash can report 0 or 1 when it
+  # fails to start the substitution. The errors of grep are hidden, because they can quote the pattern.
+  found=$(grep -aniE -e "${entry#*:}" -- "$text_file" 2>/dev/null | cut -d: -f1; printf '%s %s' "${PIPESTATUS[@]}")
+  case "$found" in
+    '1 0') ;;
+    *$'\n0 0') matches+="${found%0 0}" ;;
+    *)
+      echo "pre-commit: grep failed with the pattern on line ${entry%%:*} of the forbidden-patterns file. The usual cause is a line that is not a valid extended regex." >&2
+      refuse
+      ;;
+  esac
+done
+[ -n "$matches" ] || exit 0
+
+added_lines <(printf '%s' "$matches") >&2 || echo "pre-commit: staged lines match a forbidden pattern, but showing all of them failed." >&2
+exit 1
