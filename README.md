@@ -18,7 +18,7 @@ This puts the program into `~/.cargo/bin`. To update it, run `git pull` and the 
 
 ## Set it up in the git config
 
-> **Warning:** this needs git 2.54 or newer. An older git ignores these hooks without a message, so nothing is checked. Run `git --version` first. For an older git, use the hook files below. Other gits that work on the same clones may ignore the hooks without a message too: a git in a container, a git bundled with an IDE, or a program with its own git library.
+> **Warning:** this needs git 2.54 (released on 20 April 2026) or newer. An older git ignores these hooks without a message, so nothing is checked. Run `git --version` first. For an older git, use the hook files below. Other gits that work on the same clones may ignore the hooks without a message too: a git in a container, a git bundled with an IDE, or a program with its own git library.
 
 1. Write [the patterns file](#the-patterns-file) outside every repository. Here it is `~/.config/forbidden-patterns.toml`.
 2. Save this as `~/.config/forbidden-patterns.gitconfig`. The names in quotes are free, but a name must not be the name of a git event such as `pre-commit`.
