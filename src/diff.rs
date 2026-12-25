@@ -263,6 +263,29 @@ mod tests {
     }
 
     #[test]
+    fn a_nul_at_every_border_of_a_long_line() {
+        let patterns = Patterns::read(b"a.b\n\\bqvornak\ngrombel$").ok().unwrap();
+        let texts = [
+            ("a\0b", true),
+            ("a\0\0b", false),
+            ("xqvo\0rnak", false),
+            ("x\0qvo\0rnak", false),
+            ("x\0qvornak", true),
+            ("\0grombel\0", true),
+            ("grombel\0x", false),
+        ];
+        for before in 0..40 {
+            for (text, hit) in texts {
+                let diff = format!("+{}{text}\n+end\n", "-".repeat(before));
+                for buffer in [6, 7, 16] {
+                    let found = search(diff.as_bytes(), &mut patterns.matcher(), buffer).unwrap();
+                    assert_eq!(found.lines.len(), usize::from(hit), "{diff:?} with a buffer of {buffer}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_damaged_diff_is_an_error() {
         let cases = [
             ("@@ -0,0 +1,2 @@\n+one\n", "ends inside"),

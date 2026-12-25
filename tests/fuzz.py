@@ -2,7 +2,7 @@
 """tests/run.sh python3 tests/fuzz.py <first seed> <cases>: random patterns and lines against GNU grep.
 
 For a pattern that the program accepts, it must find every line that `grep -aiE` finds in each of three locales, and grep
-must accept the pattern too. Build first: cargo build --release --example matching_lines
+must accept the pattern too. In a line with NUL bytes it must also find what grep finds without them. Build first: cargo build --release --example matching_lines
 """
 import cap  # noqa: F401
 
@@ -29,7 +29,7 @@ a** a+? a{1}{2} ^* $+ a|*b (*a) (|a) () a||b [a-c-e] [[:alpha:]-z] \b \< \> ^ $ 
 COUNTS = "* + ? {2} {1,2} {,2} {2,} {0} {0,1} {1} {3,5}".split()
 TOKENS = [t.encode() for t in "a b c h k s i z A B C H K S I Z ch Ch cH CH aa ab 1 2 _ - . \\ ( ) [ ] { } ^ $ * + ? | # / , = : x d n ž Ž č Č ß ẞ ſ ı İ σ ς Σ é É € ٣ 😀 à".split()]
 TOKENS += [c.encode() for c in (" ", "\t", "\r", "\u212a", "\u0301", "\u200d", "\u00a0", "\u2028", "\u203f")]
-TOKENS += [b"\xff", b"\xc5", b"\xc3\x28", b"\xed\xa0\x80", b"\xc0\xaf", b"\xf8\x88\x80\x80\x80", b"\xf4\x90\x80\x80", b"\xfc\x84\x80\x80\x80\x80", b"\xfe", b"\xf7\xbf\xbf\xbf", b"\x80", b"\x01", b"\x7f", b"\xe2\x84", b"\xbe"]
+TOKENS += [b"\0"] * 8 + [b"\xff", b"\xc5", b"\xc3\x28", b"\xed\xa0\x80", b"\xc0\xaf", b"\xf8\x88\x80\x80\x80", b"\xf4\x90\x80\x80", b"\xfc\x84\x80\x80\x80\x80", b"\xfe", b"\xf7\xbf\xbf\xbf", b"\x80", b"\x01", b"\x7f", b"\xe2\x84", b"\xbe"]
 
 
 def atom(r, in_group, first, last):
@@ -92,6 +92,12 @@ def grep(pattern, text, locale):
     return p.returncode, {int(line.split(b":")[0]) for line in p.stdout.split(b"\n") if line}
 
 
+def both_readings(pattern, text, locale):
+    """What grep finds in the lines as they are, and what it finds without their NUL bytes."""
+    found = [grep(pattern, t, locale) for t in (text, text.replace(b"\0", b""))]
+    return None if None in found else (max(code for code, _ in found), found[0][1] | found[1][1])
+
+
 def case(seed):
     r = random.Random(seed)
     lines = [b"".join(r.choice(TOKENS) for _ in range(r.randint(0, 6))) for _ in range(90)] + [r.choice(TOKENS) for _ in range(15)] + [b""]
@@ -108,7 +114,7 @@ def case(seed):
         _, kind, rest = row.split(" ", 2)
         mine = {int(n) for n in rest.split(",") if n} if kind == "M" else set()
         for locale in LOCALES:
-            found = grep(p, text, locale)
+            found = both_readings(p, text, locale)
             if found is None:
                 results.append(("grep ran too long",))
             elif kind == "R":

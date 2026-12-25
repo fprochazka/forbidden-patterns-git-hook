@@ -63,6 +63,10 @@ case("invalid UTF-8 around a name", {"a": b"\xffqvornak\xe2\x82\n\x80\nzubat\xff
 case("a line that ends in a cut-off character", {"a": b"x\xc5\nfenwyck\nzubat\n"}, [("a", 2, "fenwyck"), ("a", 3, "zubat")])
 case("control characters", {"a": b"\1\x7fqvornak\x7f\1\n\x1b[31mzubat\n"}, [("a", 1, b"\1\x7fqvornak\x7f\1")])
 case("a NUL inside a name, in a file that git calls text", {"a": (b"fill " * 200 + b"\n") * 9 + b"for qvo\0rnak\nzubat\n"}, [("a", 10, "for qvornak"), ("a", 11, "zubat")])
+TEXT = (b"fill " * 200 + b"\n") * 9  # git calls a file text when its first 8000 bytes have no NUL
+case("a NUL between two words", {"a": TEXT + b"x\0qvornak\nx\0zubat\0x\nxzubat\0\nxzu\0bat\n"}, [("a", 10, "xqvornak"), ("a", 11, "xzubatx")])
+case("a NUL where the pattern wants a character", {"a": TEXT + b"xa\0zorbex\nxazorbex\nqvor\0nak\nqvornak\n"}, [("a", 10, "xazorbex"), ("a", 12, "qvornak")], patterns="(^|[^a-z])zorbex\nqvor.nak")
+case("a NUL in a line longer than the buffer", {"a": b"a" * 3_000_000 + b"\0zubat\0" + b"b" * 3_000_000 + b"\n"}, [("a", 1, "a" * 1000 + " […]")])
 case("a NUL and the attribute diff", {".gitattributes": lines("* diff"), "a": b"qvo\0rnak\n"}, [("a", 1, "qvornak")])
 case("letters outside ASCII in the other case", {"a": lines("ŽLUŤÁK", "žluťák")}, [("a", 1, "ŽLUŤÁK"), ("a", 2, "žluťák")])
 case("a stray byte counts as a character", {"a": b"q\xffz\nqxz\n"}, [("a", 1, b"q\xffz"), ("a", 2, "qxz")], patterns="q.z")

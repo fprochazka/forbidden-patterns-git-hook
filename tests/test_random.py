@@ -31,6 +31,8 @@ def line(r, serial, plant):
         name, tag = r.choice(PLANTS).encode(), b"%d" % serial
         if r.random() < 0.1:
             name = name[:2] + b"\0" + name[2:]
+        if r.random() < 0.05:
+            name = b"\0" + name + b"\0"
         text = r.choice([name + b" " + text + b" " + tag, tag + b" " + text + b" " + name, tag + b"." + name + r.choice(BYTES + [b"."]), tag + text + b" " + name + b" " + text])
     text = r.choice(STARTS) + text
     if r.random() < 0.02:
@@ -63,7 +65,7 @@ def model(repo, base):
         old = set(split(base.get(source, b"")))
         for n, text in enumerate(split(blob), 1):
             shown = text.removesuffix(b"\n").replace(b"\0", b"")
-            if text not in old and found(shown):
+            if text not in old and (found(shown) or found(text.removesuffix(b"\n"))):
                 hits.append((quoted(path), n, shown if len(shown) <= 1000 else shown[:1000] + " […]".encode()))
     now = repo.git("ls-files", "-z").stdout.split(b"\0")[:-1]
     known = {name[:at] for name in base for at in range(len(name)) if name[at : at + 1] == b"/"}

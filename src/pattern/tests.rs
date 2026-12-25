@@ -77,8 +77,9 @@ fn alternative_ends(a: &Alternative, line: &[u8], at: usize) -> Vec<usize> {
 }
 
 fn reference(pattern: &Pattern, line: &[u8]) -> bool {
-    let line: Vec<u8> = line.iter().copied().filter(|b| *b != 0).collect();
-    (0..=line.len()).any(|at| pattern.alternatives.iter().any(|a| !alternative_ends(a, &line, at).is_empty()))
+    let without_nul: Vec<u8> = line.iter().copied().filter(|b| *b != 0).collect();
+    let matches = |line: &[u8]| (0..=line.len()).any(|at| pattern.alternatives.iter().any(|a| !alternative_ends(a, line, at).is_empty()));
+    matches(&without_nul) || matches(line)
 }
 
 // --- random patterns and lines
@@ -187,6 +188,8 @@ fn random_line(r: &mut Random) -> Vec<u8> {
         b"\t",
         b"\r",
         b"\0",
+        b"\0",
+        b"\0",
         b".",
         b"\\",
         b"]",
@@ -244,6 +247,30 @@ fn many_patterns_in_one_automaton_find_what_each_finds_alone() {
     }
 }
 
+#[test]
+fn a_full_cache_loses_no_match() {
+    let texts = ["a.{0,30}b[^c]{2,9}k", "[^a]{5,20}s.{3}i$", r"1\W{0,9}h{2}", "(^|[^a-z])a.{7}c", r"\bk[^1]{1,12}_"];
+    let [small, large] = [60_000, 256 << 20].map(|cache_bytes| Patterns::read_with(texts.join("\n").as_bytes(), cache_bytes).ok().unwrap());
+    let (mut matcher, mut never_full) = (small.matcher(), large.matcher());
+    let mut r = Random(0x1234_5678_9ABC_DEF1);
+    let (mut hits, mut full, mut full_with_nul) = (0, 0, 0);
+    for _ in 0..3000 {
+        let line = (0..8).flat_map(|_| random_line(&mut r)).collect::<Vec<u8>>();
+        let expected = never_full.is_match(&line).unwrap();
+        assert_eq!(matcher.is_match(&line), Ok(expected), "{:?}", line.escape_ascii().to_string());
+        let (before, _) = matcher.clear_counts();
+        let mut state = matcher.start().unwrap();
+        line.chunks(5).for_each(|bytes| matcher.feed(&mut state, bytes).unwrap());
+        assert_eq!(matcher.end(state), Ok(expected), "in pieces: {:?}", line.escape_ascii().to_string());
+        let (after, with_nul) = matcher.clear_counts();
+        hits += usize::from(expected);
+        full += after - before;
+        full_with_nul += usize::from(with_nul > after);
+    }
+    assert_eq!(never_full.clear_counts(), (0, 0));
+    assert!((300..2700).contains(&hits) && full > 100 && full_with_nul > 0, "{hits} hits, full {full} times, with NUL {full_with_nul} times");
+}
+
 // --- fixed patterns
 
 fn matches(pattern: &str, line: &[u8]) -> bool {
@@ -286,6 +313,17 @@ fn accepted_patterns() {
     }
     assert!(matches("a.c", b"a\xffc"));
     assert!(matches("acme", b"ac\0me"), "a NUL byte must not split a name");
+}
+
+#[test]
+fn a_nul_is_a_character_too() {
+    let stands_for_a_character =
+        [("a.b", &b"a\0b"[..]), ("a[^x]b", b"a\0b"), (r"a\Wb", b"a\0b"), (r"a\Sb", b"a\0b"), ("a[[:cntrl:]]b", b"a\0b"), ("^.{3}$", b"a\0b")];
+    let separates_words = [(r"\bacme", &b"x\0acme"[..]), (r"acme\b", b"acme\0x"), ("(^|[^a-z])acme", b"x\0acme"), ("acme([^a-z]|$)", b"acme\0x")];
+    for (pattern, line) in stands_for_a_character.into_iter().chain(separates_words) {
+        assert!(matches(pattern, line), "{pattern:?} misses {:?}", line.escape_ascii().to_string());
+    }
+    assert!(!matches("^acme$", b"x\0acme") && !matches("a.c", b"a\0\0\0c"));
 }
 
 #[test]

@@ -2,7 +2,8 @@
 """tests/run.sh python3 tests/exhaustive.py: every character against patterns of each kind, compared with GNU grep.
 
 The text has every code point alone, before and after "ab", between two "ab", two "ž" and two "-"; every single byte in the
-same way; and every line of two ASCII characters. The program must find every line that grep finds in each of three locales.
+same way; and every line of two ASCII characters. The program must find every line that grep finds in each of three locales,
+and every line with a NUL that grep finds without the NUL.
 Build first: cargo build --release --example matching_lines
 """
 import cap  # noqa: F401
@@ -76,18 +77,22 @@ def main():
     require_locales()
     os.makedirs(WORK, exist_ok=True)
     text, patterns = WORK + "/exhaustive.txt", WORK + "/exhaustive.patterns"
-    chars = [chr(c) for c in range(1, 0x110000) if c != 10 and not 0xD800 <= c <= 0xDFFF]
-    singles = [bytes([b]) for b in range(1, 256) if b != 10]
+    chars = [chr(c) for c in range(0, 0x110000) if c != 10 and not 0xD800 <= c <= 0xDFFF]
+    singles = [bytes([b]) for b in range(0, 256) if b != 10]
     with open(text, "wb") as f:
         for around in ("|", "|ab", "ab|", "ab|ab", "ž|ž", "-|-"):
             before, after = around.split("|")
             f.write("".join(before + c + after + "\n" for c in chars).encode())
         f.write(b"".join(before + b + after + b"\n" for b in singles for before in (b"", b"ab") for after in (b"", b"ab")))
-        f.write(b"".join(a + b + b"\n" for a in singles[:126] for b in singles[:126]))
+        f.write(b"".join(a + b + b"\n" for a in singles[:127] for b in singles[:127]))
     with open(patterns, "w") as f:
         f.write("\n".join(PATTERNS) + "\n")
     with open(text, "rb") as f:
-        total = sum(1 for _ in f)
+        nul_lines = []
+        for total, line in enumerate(f, 1):
+            if b"\0" in line:
+                nul_lines.append((total, line.replace(b"\0", b"")))
+    without_nul = b"".join(line for _, line in nul_lines)
 
     def flags(numbers):
         """One byte per line, because sets of a million numbers for each pattern do not fit into the memory limit."""
@@ -107,6 +112,9 @@ def main():
         p = subprocess.run(["/usr/bin/grep", "-aniE", "-e", PATTERNS[i], text], capture_output=True, env={"LC_ALL": locale})
         assert p.returncode < 2, (PATTERNS[i], p.stderr)
         grep = flags(int(line.split(b":", 1)[0]) for line in p.stdout.split(b"\n") if line)
+        p = subprocess.run(["/usr/bin/grep", "-aniE", "-e", PATTERNS[i]], input=without_nul, capture_output=True, env={"LC_ALL": locale})
+        for line in p.stdout.split(b"\n")[:-1]:
+            grep[nul_lines[int(line.split(b":", 1)[0]) - 1][0]] = 1
         return i, locale, [n for n in range(total + 1) if grep[n] and not mine[i][n]], sum(grep), sum(mine[i])
 
     red = 0
