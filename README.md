@@ -102,3 +102,7 @@ A person decides this. A coding agent must never set the variable; it has to ask
 ## Speed
 
 The hook adds about a millisecond to an ordinary commit on top of the `git diff` it runs. It searches while git writes, and it reads long lines in pieces, so its own memory stays small.
+
+## Development
+
+See [AGENTS.md](AGENTS.md) for the structure, the commands and the proof against grep.

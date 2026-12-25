@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --locked
+      # The runner has no systemd user session, so the memory limit of the tests comes from the system one.
+      - run: CAP_SCOPE="sudo env HOME=$HOME PATH=$PATH systemd-run --uid=$(id -u)" tests/run.sh
