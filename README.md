@@ -76,8 +76,6 @@ A pattern does not see a line end. If the patterns file has Windows line ends, e
 - **New paths:** added files and the targets of renames. `^` and `$` stand for the start and the end of a file or directory name. A directory that the last commit already has is not checked again.
 - **The commit message.** The hook skips comment lines when git removes them.
 
-`git commit -v` puts the diff of the commit into the message file. The hook lets a line of that diff pass, because the text is in the commit or in the history anyway. If `-vv` or an unusual setup still blocks there, commit without `-v`.
-
 What it does not check:
 
 - binary files, the content behind Git LFS pointers, and files with the attribute `-diff`
@@ -86,6 +84,8 @@ What it does not check:
 - a name that is split over two lines
 - commits for which git runs no hook: `git commit --no-verify`, `git revert`, and the picks of a rebase or a clean cherry-pick. A merge without conflicts runs only `commit-msg`.
 - comment lines in an edited message when you give `--cleanup=verbatim`, `whitespace` or `scissors` on the command line. With `commit.cleanup` in the config they are checked.
+
+With `git commit -v` or `commit.verbose`, the message file also holds the diff of the commit, with its removed and unchanged lines. The hook searches them too, so even a commit that removes a matching name is blocked until you make it with `--no-verbose`.
 
 ## Allow a directory
 

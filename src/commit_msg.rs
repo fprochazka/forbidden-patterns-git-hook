@@ -4,12 +4,12 @@ use crate::Check;
 use crate::git::Git;
 use crate::matcher::Matcher;
 use crate::setting::Setting;
-use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-/// The end of the line below which `git commit -v` puts the diff. The comment string stands before it.
+/// The end of the line below which `git commit -v` puts the diff. The hook searches that diff too: it cannot see whether -v was
+/// given, and without it git commits the text below such a line.
 const CUT: &[u8] = b" ------------------------ >8 ------------------------";
 
 const REFUSED: &str = "commit-msg: checking the message failed, refusing the commit.\n";
@@ -32,10 +32,7 @@ pub fn check(file: &[u8]) -> Check {
     let patterns = setting.patterns()?;
     let message = std::fs::read(file).map_err(|e| refused(format!("the message cannot be read: {e}")))?;
 
-    let mut hits = search(&message, comment.as_deref(), &mut patterns.matcher()).map_err(refused)?;
-    if edited {
-        drop_lines_of_the_diff(&mut hits).map_err(refused)?;
-    }
+    let hits = search(&message, comment.as_deref(), &mut patterns.matcher()).map_err(refused)?;
     if hits.is_empty() {
         return Ok(());
     }
@@ -45,7 +42,7 @@ pub fn check(file: &[u8]) -> Check {
     }
     out.extend(format!("commit-msg: {} message line(s) match a forbidden pattern. Reword the message.\n", hits.len()).bytes());
     if hits.iter().any(|hit| hit.below_cut) {
-        out.extend(b"commit-msg: some of them stand below the cut line. If git put them there for `git commit -v`, commit without -v.\n");
+        out.extend(b"commit-msg: some of them stand below the cut line, where git puts the diff for `git commit -v`. Commit without -v, or with --no-verbose when commit.verbose is set.\n");
     }
     Err(out)
 }
@@ -90,25 +87,4 @@ fn search<'a>(message: &'a [u8], comment: Option<&[u8]>, matcher: &mut Matcher) 
         below_cut |= text.ends_with(CUT);
     }
     Ok(hits)
-}
-
-/// Lets hits below the cut line pass when the diff of this commit has the same line.
-///
-/// `git commit -v` puts that diff there and removes it after this hook. The hook cannot see whether -v was given, and without
-/// it git would commit the text. That does no harm for these lines: each is content or a path of HEAD, of its parent, or of
-/// the tree that this commit stores, so the message tells nothing new. Any other line stays a hit.
-fn drop_lines_of_the_diff(hits: &mut Vec<Hit>) -> Result<(), String> {
-    // With --amend the diff is the one against the parent of HEAD.
-    for base in [None, Some("HEAD^")] {
-        if !hits.iter().any(|hit| hit.below_cut) {
-            break;
-        }
-        let command: Vec<&str> = ["diff", "--cached", "--no-ext-diff", "--no-color"].into_iter().chain(base).chain(["--"]).collect();
-        let (diff, code) = Git::start_silent(&command)?.read()?;
-        if code == Some(0) {
-            let lines: HashSet<&[u8]> = diff.split(|b| *b == b'\n').collect();
-            hits.retain(|hit| !(hit.below_cut && lines.contains(hit.text)));
-        }
-    }
-    Ok(())
 }

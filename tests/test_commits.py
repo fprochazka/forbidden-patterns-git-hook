@@ -146,34 +146,21 @@ go(r, "the later comment key counts", True, "-c", "core.commentString=%", "-c", 
 go(r, "the later comment key counts, the other way round", False, "-c", "core.commentChar=;", "-c", "core.commentString=%", *E, editor=SEMICOLON, shows=b"line 2: ;zubat")
 go(r, "core.commentChar=auto: every line is checked", False, "-c", "core.commentChar=auto", *E, editor=TYPED.format("typed"), shows=b"qvornak-branch")
 
-# --- commit -v: git puts the diff below the cut line and removes it after the hook
+# --- commit -v: git puts the diff below the cut line. The hook cannot tell it from text that git keeps, so it searches it.
 r = new("verbose")
-OLD = b"1\nqvornak\n3\nkeep zubat\n5\n6\n7\nfunction zubat() {\n" + b"9\n" * 9
-r.commit({"zubat/a": b"1\n", "old": OLD})
-CHANGES = {
-    "a removed name": {"old": OLD.replace(b"qvornak\n", b"")}, "a name in the context": {"old": OLD.replace(b"qvornak\n", b"").replace(b"5\n", b"five\n")},
-    "a name in a hunk header": {"old": OLD.replace(b"qvornak\n", b"").replace(b"5\n", b"five\n") + b"end\n"}, "a name in a path": {"zubat/a": b"2\n"}, "a removed file": {"zubat/a": None},
-}
-for name, change in CHANGES.items():
-    r.stage(change)
-    for config in ("diff.noprefix=true", "diff.mnemonicPrefix=true", "diff.context=1"):
-        go(r, f"-v, {name}, {config}", False, "-c", config, *E, "-v", editor=TYPED.format("a zubat"), shows=b"commit-msg: 1 message line(s)", change=False)
-    go(r, f"-v, {name}", True, *E, "-v", editor=TYPED.format("typed"), message="typed", change=False)
-    go(r, f"-v --amend, {name}", True, *E, "-v", "--amend", editor=TYPED.format("again"), message="again\ntyped", change=False)
-r.stage({"old": b"1\n"})
-go(r, "commit.verbose=true, commit -a", True, "-c", "commit.verbose=true", *E, "-a", editor=TYPED.format("typed"), message="typed")
+OLD = b"1\nqvornak\n3\n4\n5\n6\n7\n8\n9\n"
+HINT = b"commit-msg: some of them stand below the cut line, where git puts the diff for `git commit -v`. Commit without -v, or with --no-verbose when commit.verbose is set.\n"
 r.commit({"old": OLD})
-r.write({"old": b"1\n"})
-go(r, "-v with a path", True, *E, "-v", "--", "old", editor=TYPED.format("typed"), message="typed", change=False)
-r.commit({"old": OLD})
-r.stage({"old": b"1\n"})
-go(r, "-v and a typed line below the cut line", False, *E, "-v", editor=TYPED.format("typed") + "echo 'my zubat' >>\"$1\"\n", shows=b"my zubat\ncommit-msg: 1 message line(s) match a forbidden pattern. Reword the message.\ncommit-msg: some of them stand below the cut line", change=False)
-go(r, "no -v, a typed line of the diff above the cut line", False, *E, editor=TYPED.format("-qvornak"), shows=b"line 1: -qvornak", change=False)
-r.commit({"old": OLD})
-r.stage({"old": b"1\n"})
-r.write({"old": b"1\nunstaged zubat\n"})
-go(r, "-vv shows unstaged text, which is in no commit", False, *E, "-vv", editor=TYPED.format("typed"), shows=b"unstaged zubat\ncommit-msg: 1 message line(s)", change=False)
-r.git("checkout", "-q", "--", "old")
+TYPES = TYPED.format("typed")
+go(r, "-v, a diff without a name", True, *E, "-v", editor=TYPES, message="typed")
+go(r, "-v, a name in the message", False, *E, "-v", editor=TYPED.format("a zubat"), shows=b"line 1: a zubat\ncommit-msg: 1 message line(s) match a forbidden pattern. Reword the message.\n")
+VERBOSE = ("-c", "commit.verbose=true", *E)
+for name, content in (("an unchanged line", OLD.replace(b"4\n", b"four\n")), ("a removed line", OLD.replace(b"qvornak\n", b""))):
+    r.stage({"old": content})
+    go(r, f"-v, {name} with a name", False, *E, "-v", editor=TYPES, shows=b"qvornak\ncommit-msg: 1 message line(s) match a forbidden pattern. Reword the message.\n" + HINT, change=False)
+    go(r, f"commit.verbose=true, {name} with a name", False, *VERBOSE, editor=TYPES, shows=HINT, change=False)
+    go(r, f"commit.verbose=true and --no-verbose, {name} with a name", True, *VERBOSE, "--no-verbose", editor=TYPES, message="typed", change=False)
+    r.commit({"old": OLD})
 
 # --- other commands that run commit-msg
 r = new("merge")
