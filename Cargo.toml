@@ -7,6 +7,10 @@ license = "MIT"
 repository = "https://github.com/fprochazka/forbidden-patterns-git-hook"
 publish = false
 
+[features]
+# Panics in the middle of pre-commit. Only the tests build it, to show that a panic blocks the commit.
+panic-for-tests = []
+
 [dependencies]
 memchr = "2.8.4"
 regex-automata = { version = "0.4.19", default-features = false, features = ["std", "syntax", "hybrid", "perf-inline"] }
