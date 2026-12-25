@@ -22,7 +22,6 @@ A git hook in Rust that refuses commits which add a forbidden word. [README.md](
 - `src/pre_commit.rs` runs all git calls at once: the setting, the place of the repository, the raw diff, the diff with drivers, and the new paths. `src/paths.rs` checks the paths.
 - `src/commit_msg.rs` decides which lines of the message git keeps.
 - `examples/matching_lines.rs` gives the matcher to the comparison with grep.
-- `scripts/hooks` checks the commits of this repository with two shell scripts. They do not depend on the program they guard.
 
 ## Commands
 
