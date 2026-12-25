@@ -73,7 +73,9 @@ impl Reader<'_> {
         let mut group = Group { name: name.to_string(), patterns: vec![], allowed_in: vec![] };
         if let Some(value) = table.get("allowed_in") {
             for (at, folder) in self.strings(value, "allowed_in has to be an array of strings") {
-                if !(folder.starts_with('/') || folder.starts_with("~/")) || folder.contains('\0') {
+                if folder.contains(is_hidden) {
+                    self.mistake(at, "a folder in allowed_in has a control character or an invisible character. Type it again instead of pasting it");
+                } else if !(folder.starts_with('/') || folder.starts_with("~/")) {
                     self.mistake(at, "a folder in allowed_in has to start with / or ~/");
                 }
                 group.allowed_in.push(folder.to_string());
@@ -89,8 +91,13 @@ impl Reader<'_> {
                 }
                 for (at, text) in texts {
                     // In double quotes, \b is a backspace. The pattern would then match nothing, and nobody would notice.
-                    let control = text.contains(|c: char| c.is_control() && c != '\t');
-                    let pattern = if control { Err(CONTROL) } else { usable(text) };
+                    let pattern = if text.contains(is_control) {
+                        Err(CONTROL)
+                    } else if text.contains(is_hidden) {
+                        Err(INVISIBLE)
+                    } else {
+                        usable(text)
+                    };
                     match pattern {
                         Ok(pattern) => group.patterns.push(pattern),
                         Err(reason) => self.mistake(at, reason),
@@ -103,6 +110,16 @@ impl Reader<'_> {
 }
 
 const CONTROL: Refusal = "a pattern has a newline or another control character. Write it in single quotes, where \\b stays \\b";
+const INVISIBLE: Refusal = "a pattern has an invisible character, such as a no-break space or a zero-width space. Type it again instead of pasting it";
+
+fn is_control(c: char) -> bool {
+    c.is_control() && c != '\t'
+}
+
+/// A text copied from a chat or a web page can hold such a character. It would then match nothing, and nobody would see why.
+fn is_hidden(c: char) -> bool {
+    is_control(c) || matches!(c, '\u{A0}' | '\u{AD}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202F}' | '\u{2060}' | '\u{FEFF}')
+}
 
 /// Reads the file and checks every group, also those that do not apply here, so that a mistake shows at once.
 pub fn read(file: &[u8]) -> Result<Vec<Group>, Vec<Mistake>> {
@@ -192,6 +209,34 @@ mod tests {
         let patterns = crate::matcher::Patterns::join(&[(String::new(), std::mem::take(&mut groups[0].patterns))]).unwrap();
         let found = [&b"acme"[..], b"a corp", b"acm", b"acme\r"].map(|line| patterns.matcher().is_match(line).unwrap());
         assert_eq!(found, [true, true, false, false]);
+    }
+
+    #[test]
+    fn an_invisible_character_in_a_pattern_or_a_folder_is_a_mistake() {
+        let invisible = "\u{A0}\u{AD}\u{200B}\u{200C}\u{200D}\u{200E}\u{200F}\u{2028}\u{2029}\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{202F}\u{2060}\u{FEFF}";
+        let refused = |file: &str, reason: &str| {
+            let mistakes = read(file.as_bytes()).err().unwrap_or_else(|| panic!("{file:?} is accepted"));
+            assert_eq!(mistakes.len(), 1, "{file:?}: {mistakes:?}");
+            assert_eq!((mistakes[0].line, mistakes[0].group.as_deref()), (3, Some("a")), "{file:?}");
+            assert!(mistakes[0].reason.contains(reason) && !mistakes[0].reason.contains("secret"), "{file:?}: {mistakes:?}");
+        };
+        for c in invisible.chars() {
+            for text in [format!("{c}secret"), format!("sec{c}ret"), format!("secret{c}")] {
+                refused(&format!("[groups.a]\nallowed_in = ['/x']\npatterns = ['{text}']"), "a pattern has an invisible character");
+            }
+            for folder in [format!("{c}/secret"), format!("~/sec{c}ret"), format!("/secret{c}")] {
+                refused(&format!("[groups.a]\npatterns = ['x']\nallowed_in = ['{folder}']"), "a folder in allowed_in has a control character or an invisible");
+            }
+            let escaped = format!("\\u{:04X}", u32::from(c));
+            refused(&format!("[groups.a]\n\npatterns = [\"secret{escaped}\"]"), "a pattern has an invisible character");
+        }
+        for escaped in ["\\u0000", "\\n", "\\b"] {
+            refused(&format!("[groups.a]\npatterns = ['x']\nallowed_in = [\"/secret{escaped}\"]"), "a folder in allowed_in has a control character");
+        }
+        // The neighbors of the refused characters, and other text outside ASCII.
+        for c in "\u{A1}\u{AC}\u{AE}\u{2010}\u{2027}\u{2030}ř中".chars() {
+            assert!(read(format!("[groups.a]\npatterns = ['x{c}y']\nallowed_in = ['/x{c}y']").as_bytes()).is_ok(), "{c:?}");
+        }
     }
 
     #[test]

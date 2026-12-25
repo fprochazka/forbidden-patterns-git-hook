@@ -137,6 +137,8 @@ BROKEN = {
     "a relative folder": ("[groups.acme]\nallowed_in = ['secret/x']\npatterns = ['secret']\n", b"a folder in allowed_in has to start with / or ~/."),
     "no TOML at all": ("secret\n", b"Line 1: this is not valid TOML."),
     "a pattern that ends in a CR": ("[groups.acme]\npatterns = [\"secret\\r\"]\n", b"Line 2, in the group \"acme\": a pattern has a newline or another control character."),
+    "a pattern with a zero-width space": ("[groups.acme]\npatterns = ['sec\u200bret', 'secret']\n", b"Line 2, in the group \"acme\": a pattern has an invisible character"),
+    "a folder with a no-break space": ("[groups.acme]\nallowed_in = ['~/secret\u00a0']\npatterns = ['secret']\n", b"Line 2, in the group \"acme\": a folder in allowed_in has a control character or an invisible character."),
 }
 inside = Place("projects/acme/plain")
 inside.stage({"a": b"clean\n"})

@@ -114,7 +114,7 @@ patterns = [
 
 A pattern is a GNU extended regular expression, as `grep -E` reads it. Upper and lower case are the same. The hook accepts a part of that syntax:
 
-- letters, digits and other characters, also outside ASCII, and a backslash before punctuation
+- letters, digits and other characters, also outside ASCII, and a backslash before punctuation, but no invisible character such as a zero-width space
 - `.`, `\w`, `\W`, `\s`, `\S`
 - brackets, also negated, with single ASCII characters, POSIX classes such as `[[:digit:]]`, and ranges within `a-z`, `A-Z` or `0-9`
 - `*`, `+`, `?`, `{2}`, `{2,}`, `{2,5}`, `{,5}` after one character or bracket, with counts up to 1000
