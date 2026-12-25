@@ -18,7 +18,7 @@ This puts the program into `~/.cargo/bin`. To update it, run `git pull` and the 
 
 ## Set it up in the git config
 
-> **Warning:** this needs git 2.54 or newer. An older git ignores these hooks without a message, so nothing is checked. Run `git --version` first. For an older git, use the hook files below.
+> **Warning:** this needs git 2.54 or newer. An older git ignores these hooks without a message, so nothing is checked. Run `git --version` first. For an older git, use the hook files below. Other gits that work on the same clones may ignore the hooks without a message too: a git in a container, a git bundled with an IDE, or a program with its own git library.
 
 1. Write [the patterns file](#the-patterns-file) outside every repository. Here it is `~/.config/forbidden-patterns.toml`.
 2. Save this as `~/.config/forbidden-patterns.gitconfig`. The names in quotes are free, but a name must not be the name of a git event such as `pre-commit`.
@@ -37,10 +37,10 @@ This puts the program into `~/.cargo/bin`. To update it, run `git pull` and the 
 3. For one repository, include the file there:
 
    ```shell
-   git config include.path '~/.config/forbidden-patterns.gitconfig'
+   git config --add include.path '~/.config/forbidden-patterns.gitconfig'
    ```
 
-   For every repository in a folder, also those that you clone later, add this to `~/.gitconfig` instead:
+   For every repository whose git directory lies in a folder, also those that you clone later, add this to your global git config instead:
 
    ```ini
    [includeIf "gitdir:~/projects/"]
@@ -49,14 +49,21 @@ This puts the program into `~/.cargo/bin`. To update it, run `git pull` and the 
 
    Keep the slash at the end of the folder. Without it, the include covers nothing below the folder.
 
-4. Check in a repository that both hooks are active. An older git answers with an error.
+4. Check in a repository that both hooks are active. The commands print `forbidden-patterns-pre-commit` and `forbidden-patterns-commit-msg`. An older git answers with an error.
 
    ```shell
    git hook list pre-commit
    git hook list commit-msg
    ```
 
-The worktrees of a repository are covered too. The hook files of a repository still run, after these hooks, so a change that they make is not checked. To switch a hook off in one repository, run `git config hook.forbidden-patterns-pre-commit.enabled false` there.
+The worktrees of a repository are covered too. The include for a folder does not cover a worktree there of a repository from elsewhere, because a worktree follows its main repository. The hook files of a repository still run, after these hooks, so a change that they make is not checked.
+
+To switch both hooks off in one repository, run this there:
+
+```shell
+git config hook.forbidden-patterns-pre-commit.enabled false
+git config hook.forbidden-patterns-commit-msg.enabled false
+```
 
 ## Set it up with hook files
 
@@ -105,6 +112,7 @@ patterns = [
 `allowed_in` is for names that are fine in one group of repositories and not in others. The group does not apply to a repository that lies in one of these folders. Without `allowed_in`, it applies everywhere.
 
 - A folder starts with `/` or `~/`. One that does not exist changes nothing.
+- Everything below the folder counts, also a public project that you clone or add as a submodule there.
 - A worktree in another place follows its main repository, and a submodule its parent.
 - Write a pattern in single quotes. In double quotes, TOML reads `\b` as a backspace, and the hook refuses the pattern.
 - A mistake in any group blocks every commit, also where the group does not apply. An unknown key is a mistake too.

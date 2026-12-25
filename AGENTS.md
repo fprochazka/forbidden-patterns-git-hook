@@ -4,7 +4,7 @@ A git hook in Rust that refuses commits which add a forbidden word. [README.md](
 
 ## Hard rules
 
-- **For an accepted pattern the program never finds less than `grep -iE`**, in `en_US.UTF-8`, `cs_CZ.UTF-8` and `C`. That holds for lines with NUL bytes too. It may find more. Refuse syntax that you cannot translate with this guarantee.
+- **For an accepted pattern the program never finds less than `grep -aiE`**, in `en_US.UTF-8`, `cs_CZ.UTF-8` and `C`. That holds for lines with NUL bytes too. It may find more. Refuse syntax that you cannot translate with this guarantee.
 - **Every failure blocks the commit and prints a line.** No `unwrap`, `expect` or `panic!` on input; clippy refuses them. A git call counts only when it exits with 0.
 - **Never print a pattern**, also not in an error: the output can end up in a public log.
 - **No private data here.** Invented words and `example.com` only, in code, tests and commit messages.
