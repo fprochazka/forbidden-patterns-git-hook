@@ -1,0 +1,104 @@
+# forbidden-patterns-git-hook
+
+A git hook that refuses a commit when it adds a word that must not be published: a customer, an internal host, the name of a project. It checks the added lines, the new paths and the commit message against a list of patterns.
+
+The list stays outside the repository, because a list inside it would publish exactly the words it guards. One program on the `PATH` serves all repositories.
+
+## Install
+
+You need a [Rust toolchain](https://rustup.rs) and git. The program runs on Linux and other Unix systems.
+
+```shell
+git clone git@github.com:fprochazka/forbidden-patterns-git-hook.git
+cd forbidden-patterns-git-hook
+cargo install --locked --path .
+```
+
+This puts the program into `~/.cargo/bin`. To update it, run `git pull` and the last command again.
+
+## Set up a repository
+
+1. Write the patterns file, one pattern per line, outside every repository.
+2. Tell git where it is. With `--global` the setting holds for all your repositories.
+
+   ```shell
+   git config --global hooks.forbiddenPatternsFile '~/.config/forbidden-patterns.txt'
+   ```
+
+3. Add the two hook files below and make them executable. Put them into a tracked directory, for example `scripts/hooks`, and run `git config core.hooksPath scripts/hooks` in every clone.
+
+`pre-commit`:
+
+```sh
+#!/bin/sh
+PATH="$PATH:$HOME/.local/bin:$HOME/.cargo/bin" forbidden-patterns-git-hook pre-commit "$@" || { s=$?; [ "$s" -ne 127 ] || echo "pre-commit: forbidden-patterns-git-hook is not installed or not on the PATH. The commit is refused." >&2; exit "$s"; }
+```
+
+`commit-msg`:
+
+```sh
+#!/bin/sh
+PATH="$PATH:$HOME/.local/bin:$HOME/.cargo/bin" forbidden-patterns-git-hook commit-msg "$@" || { s=$?; [ "$s" -ne 127 ] || echo "commit-msg: forbidden-patterns-git-hook is not installed or not on the PATH. The commit is refused." >&2; exit "$s"; }
+```
+
+The hook refuses every commit when something is wrong: no setting, no file, no patterns, a pattern it cannot use, a git call that fails. To check a new patterns file, run `forbidden-patterns-git-hook pre-commit` with nothing staged.
+
+## Patterns
+
+```text
+# Blank lines and lines that start with # are ignored.
+acme
+\bjdoe\b
+build[0-9]+\.example\.com
+(^|[^a-z])initech
+project[-_ ]?(falcon|osprey)
+```
+
+A pattern is a GNU extended regular expression, as `grep -E` reads it. Upper and lower case are the same. The hook accepts a part of that syntax:
+
+- letters, digits and other characters, also outside ASCII, and a backslash before punctuation
+- `.`, `\w`, `\W`, `\s`, `\S`
+- brackets, also negated, with single ASCII characters, POSIX classes such as `[[:digit:]]`, and ranges within `a-z`, `A-Z` or `0-9`
+- `*`, `+`, `?`, `{2}`, `{2,}`, `{2,5}`, `{,5}` after one character or bracket, with counts up to 1000
+- alternatives with `|`, also in a group, but no group inside a group and no repetition of a group
+- `^` at the start and `$` at the end of the pattern or of an alternative, also in a group that stands there: `(^|[^a-z])foo`, `foo([^a-z]|$)`
+- `\b` at the start or the end of the pattern or of an alternative outside a group, beside a letter, a digit or `_`
+
+The hook refuses everything else and every pattern that matches each line. It then prints the line number and the reason, never the pattern.
+
+An accepted pattern finds every line that `grep -iE` finds, in a UTF-8 locale and in the C locale. It sometimes finds more: `[a-z]`, `[0-9]`, `\w` and `\s` also match every character outside ASCII, and `\b` always holds beside one. `[[:digit:]]` is exact.
+
+A pattern does not see a line end. If the patterns file has Windows line ends, each pattern asks for a CR at the end.
+
+## What it checks
+
+- **Added lines** of the staged change, as they are in the file and as your diff and textconv drivers show them.
+- **New paths:** added files and the targets of renames. `^` and `$` stand for the start and the end of a file or directory name. A directory that the last commit already has is not checked again.
+- **The commit message.** The hook skips comment lines when git removes them.
+
+`git commit -v` puts the diff of the commit into the message file. The hook lets a line of that diff pass, because the text is in the commit or in the history anyway. If `-vv` or an unusual setup still blocks there, commit without `-v`.
+
+What it does not check:
+
+- binary files, the content behind Git LFS pointers, and files with the attribute `-diff`
+- text that a commit moves or copies without a change
+- names of branches, tags and authors
+- a name that is split over two lines
+- commits for which git runs no hook: `git commit --no-verify`, `git revert`, and the picks of a rebase or a clean cherry-pick. A merge without conflicts runs only `commit-msg`.
+- comment lines in an edited message when you give `--cleanup=verbatim`, `whitespace` or `scissors` on the command line. With `commit.cleanup` in the config they are checked.
+
+## Allow a directory
+
+If the name of a new directory matches but may be public, name it for one commit, with its path from the root of the repository:
+
+```shell
+FORBIDDEN_PATTERNS_ALLOW_DIR=docs/acme git commit
+```
+
+The hook then treats the directory and its parents as if the last commit had them. The content of the files, the names below the directory and the message are checked as always. The next commit does not need the variable, because the directory is published.
+
+A person decides this. A coding agent must never set the variable; it has to ask.
+
+## Speed
+
+The hook adds about a millisecond to an ordinary commit on top of the `git diff` it runs. It searches while git writes, and it reads long lines in pieces, so its own memory stays small.

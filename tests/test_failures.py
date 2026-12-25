@@ -56,10 +56,26 @@ for call in ("raw diff", "driver diff"):
     for label, how in CUT.items():
         broken(f"the {call} {label}", clean, how, CALLS[call], but="--no-textconv" if call == "driver diff" else " ")
 
+# --- commit-msg
+message = C.work + "/message"
+with open(message, "wb") as f:
+    f.write(b"a clean message\n")
+for label, how in HOW.items():
+    broken(f"commit-msg: the setting {label}", clean, how, "--path", args=("commit-msg", message))
+    if "exits 1" not in label:  # git config returns 1 when no key matches
+        broken(f"commit-msg: the comment settings {label}", clean, how, "--get-regexp", args=("commit-msg", message))
+broken("commit-msg: the comment settings exit 1 with output", clean, "echo core.commentchar; exit 1", "--get-regexp", args=("commit-msg", message))
+C.eq("commit-msg: a clean message", clean.run("commit-msg", message), (0, b"", b""))
+C.eq("commit-msg: no message file", clean.run("commit-msg", "/nonexistent"), (1, b"", b"commit-msg: no commit message file passed.\n"))
+C.eq("commit-msg: a directory", clean.run("commit-msg", C.work), (1, b"", b"commit-msg: no commit message file passed.\n"))
+os.chmod(message, 0)
+C.ok("commit-msg: a message that cannot be read", (lambda p: p[0] == 1 and p[2].endswith(b"commit-msg: checking the message failed, refusing the commit.\n"))(clean.run("commit-msg", message)))
+
 # --- no git, closed or full stderr, tight limits
 empty = tempfile.mkdtemp(dir=C.work)
-p = clean.run(extra={"PATH": empty})
-C.ok("no git", p[0] == 1 and b"git cannot be started" in p[2], p)
+for args in ((), ("commit-msg", C.work + "/clean/a")):
+    p = clean.run(*args, extra={"PATH": empty})
+    C.ok(f"no git {args}", p[0] == 1 and b"git cannot be started" in p[2], p)
 
 
 def shell(command, repo):

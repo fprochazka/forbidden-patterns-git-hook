@@ -211,7 +211,7 @@ r.git("config", "hooks.forbiddenPatternsFile", "~/home.patterns")
 r.stage({"a": lines("zubat")})
 C.eq("~ stands for the home directory", r.run(extra={"HOME": C.work}), blocked([("a", 1, "zubat")]))
 # --- arguments
-for args in (["pre-push"], ["pre-commit", "x"], [""], ["--version", "x"]):
-    C.eq(f"arguments {args}", r.run(*args), (1, b"", b"usage: forbidden-patterns-git-hook pre-commit | --version\n"))
+for args in (["pre-push"], ["pre-commit", "x"], ["commit-msg"], ["commit-msg", "a", "b"], [""], ["--version", "x"]):
+    C.eq(f"arguments {args}", r.run(*args), (1, b"", b"usage: forbidden-patterns-git-hook pre-commit | commit-msg <message file> | --version\n"))
 C.ok("--version", r.run("--version")[::2] == (0, b""), r.run("--version"))
 C.finish()

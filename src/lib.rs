@@ -1,6 +1,7 @@
-//! The check of the git hook `pre-commit` and its pattern matcher.
+//! The two checks of the git hook, `pre-commit` and `commit-msg`, and the pattern matcher they share.
 #![forbid(unsafe_code)]
 
+mod commit_msg;
 mod diff;
 mod git;
 pub mod matcher;
@@ -15,6 +16,7 @@ pub type Check = Result<(), Vec<u8>>;
 pub fn run(args: &[&[u8]]) -> Check {
     match args {
         [b"pre-commit"] => pre_commit::check(),
-        _ => Err(b"usage: forbidden-patterns-git-hook pre-commit | --version\n".to_vec()),
+        [b"commit-msg", file] => commit_msg::check(file),
+        _ => Err(b"usage: forbidden-patterns-git-hook pre-commit | commit-msg <message file> | --version\n".to_vec()),
     }
 }
