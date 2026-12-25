@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD = ["cargo", "build", "--release", "--quiet", "--locked", "--jobs", "4"]
-SCRIPTS = ["test_pre_commit.py", "test_failures.py", "test_commits.py"] + [f"test_random.py {i * 200} 200" for i in range(4)]
+SCRIPTS = ["test_pre_commit.py", "test_failures.py", "test_commits.py", "test_config_hooks.py"] + [f"test_random.py {i * 200} 200" for i in range(4)]
 
 
 def run(script):

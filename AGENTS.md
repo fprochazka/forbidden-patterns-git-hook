@@ -33,7 +33,7 @@ tests/run.sh python3 tests/test_commits.py                  # one of them, again
 
 `tests/run.sh` limits memory, processes and time with a systemd scope. The Python tests refuse to run without that limit, so start every one of them through it. Run one batch at a time. A test must never read an endless source such as `/dev/zero`, and a diff driver in a test must not call `git diff` without `--no-ext-diff`.
 
-`tests/test_commits.py` takes the hook files from the README, so it also tests that text.
+`tests/test_commits.py` takes the hook files from the README and `tests/test_config_hooks.py` takes the git config, so they also test that text.
 
 ## Proof against grep
 

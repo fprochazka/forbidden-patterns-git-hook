@@ -2,7 +2,7 @@
 
 A git hook that refuses a commit when it adds a word that must not be published: a customer, an internal host, the name of a project. It checks the added lines, the new paths and the commit message against a list of patterns.
 
-The list stays outside the repository, because a list inside it would publish exactly the words it guards. One program on the `PATH` serves all repositories.
+The list stays outside the repository, because a list inside it would publish exactly the words it guards. One installed program serves all repositories.
 
 ## Install
 
@@ -16,18 +16,53 @@ cargo install --locked --path .
 
 This puts the program into `~/.cargo/bin`. To update it, run `git pull` and the last command again.
 
-## Set up a repository
+## Set it up in the git config
 
-1. Write the patterns file, one pattern per line, outside every repository.
-2. Tell git where it is. With `--global` the setting holds for all your repositories.
+> **Warning:** this needs git 2.54 or newer. An older git ignores these hooks without a message, so nothing is checked. Run `git --version` first. For an older git, use the hook files below.
 
-   ```shell
-   git config --global hooks.forbiddenPatternsFile '~/.config/forbidden-patterns.txt'
+1. Write the patterns file, one pattern per line, outside every repository. Here it is `~/.config/forbidden-patterns.txt`.
+2. Save this as `~/.config/forbidden-patterns.gitconfig`. The names in quotes are free, but a name must not be the name of a git event such as `pre-commit`.
+
+   ```ini
+   [hooks]
+       forbiddenPatternsFile = ~/.config/forbidden-patterns.txt
+   [hook "forbidden-patterns-pre-commit"]
+       event = pre-commit
+       command = ~/.cargo/bin/forbidden-patterns-git-hook pre-commit
+   [hook "forbidden-patterns-commit-msg"]
+       event = commit-msg
+       command = ~/.cargo/bin/forbidden-patterns-git-hook commit-msg
    ```
 
-3. Add the two hook files below and make them executable. Put them into a tracked directory, for example `scripts/hooks`, and run `git config core.hooksPath scripts/hooks` in every clone.
+3. For one repository, include the file there:
 
-**A clone in which nobody set `core.hooksPath` is not guarded, and nothing reports it.** git does not copy this setting with a clone.
+   ```shell
+   git config include.path '~/.config/forbidden-patterns.gitconfig'
+   ```
+
+   For every repository in a folder, also those that you clone later, add this to `~/.gitconfig` instead:
+
+   ```ini
+   [includeIf "gitdir:~/projects/"]
+       path = ~/.config/forbidden-patterns.gitconfig
+   ```
+
+4. Check in a repository that both hooks are active. An older git answers with an error.
+
+   ```shell
+   git hook list pre-commit
+   git hook list commit-msg
+   ```
+
+The worktrees of a repository are covered too. The hook files of a repository still run, after these hooks, so a change that they make is not checked. To switch a hook off in one repository, run `git config hook.forbidden-patterns-pre-commit.enabled false` there.
+
+## Set it up with hook files
+
+This also works with a git older than 2.54.
+
+1. Write the patterns file and tell git where it is: `git config --global hooks.forbiddenPatternsFile '~/.config/forbidden-patterns.txt'`.
+2. Add the two files below to a tracked directory, for example `scripts/hooks`, and make them executable.
+3. Run `git config core.hooksPath scripts/hooks` in every clone.
 
 `pre-commit`:
 
@@ -42,6 +77,10 @@ PATH="${PATH:+$PATH:}$HOME/.local/bin:$HOME/.cargo/bin" forbidden-patterns-git-h
 #!/bin/sh
 PATH="${PATH:+$PATH:}$HOME/.local/bin:$HOME/.cargo/bin" forbidden-patterns-git-hook commit-msg "$@" || { s=$?; [ "$s" -ne 127 ] || echo "commit-msg: forbidden-patterns-git-hook is not installed or not on the PATH. The commit is refused." >&2; exit "$s"; }
 ```
+
+## What to know about both ways
+
+**A clone that has none of these settings is not guarded, and nothing reports it.** git copies no settings with a clone. Only the include for a folder covers new clones.
 
 The hook refuses every commit when something is wrong: no setting, no file, no patterns, a pattern it cannot use, a git call that fails. To check a new patterns file, run `forbidden-patterns-git-hook pre-commit` with nothing staged.
 
