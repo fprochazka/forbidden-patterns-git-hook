@@ -6,10 +6,10 @@ The list stays outside the repository, because a list inside it would publish ex
 
 ## Install
 
-You need a [Rust toolchain](https://rustup.rs) and git. The program runs on Linux and other Unix systems.
+You need Linux, git and a [Rust toolchain](https://rustup.rs).
 
 ```shell
-git clone git@github.com:fprochazka/forbidden-patterns-git-hook.git
+git clone https://github.com/fprochazka/forbidden-patterns-git-hook.git
 cd forbidden-patterns-git-hook
 cargo install --locked --path .
 ```
@@ -26,6 +26,8 @@ This puts the program into `~/.cargo/bin`. To update it, run `git pull` and the 
    ```
 
 3. Add the two hook files below and make them executable. Put them into a tracked directory, for example `scripts/hooks`, and run `git config core.hooksPath scripts/hooks` in every clone.
+
+**A clone in which nobody set `core.hooksPath` is not guarded, and nothing reports it.** git does not copy this setting with a clone.
 
 `pre-commit`:
 
@@ -66,7 +68,7 @@ A pattern is a GNU extended regular expression, as `grep -E` reads it. Upper and
 
 The hook refuses everything else and every pattern that matches each line. It then prints the line number and the reason, never the pattern.
 
-An accepted pattern finds every line that `grep -iE` finds, in a UTF-8 locale and in the C locale. It sometimes finds more: `[a-z]`, `[0-9]`, `\w` and `\s` also match every character outside ASCII, and `\b` always holds beside one. `[[:digit:]]` is exact.
+An accepted pattern finds every line that `grep -aiE` finds. This is tested against GNU grep 3.11 in the locales `en_US.UTF-8`, `cs_CZ.UTF-8` and `C`. It sometimes finds more: `[a-z]`, `[0-9]`, `\w` and `\s` also match every character outside ASCII, and `\b` always holds beside one. `[[:digit:]]` is exact. In a line with NUL bytes, a pattern matches with them or without them.
 
 A pattern does not see a line end. If the patterns file has Windows line ends, each pattern asks for a CR at the end.
 
@@ -76,16 +78,19 @@ A pattern does not see a line end. If the patterns file has Windows line ends, e
 - **New paths:** added files and the targets of renames. `^` and `$` stand for the start and the end of a file or directory name. A directory that the last commit already has is not checked again.
 - **The commit message.** The hook skips comment lines when git removes them.
 
+A merge commit that you make after a conflict adds everything that the other branch brings. An old match on that branch blocks it.
+
 What it does not check:
 
-- binary files, the content behind Git LFS pointers, and files with the attribute `-diff`
-- text that a commit moves or copies without a change
-- names of branches, tags and authors
+- binary files. git also takes a file for binary when it has the attribute `-diff`, which lock files and generated files often have, or when it is larger than `core.bigFileThreshold`, 512 MB by default.
+- the content behind Git LFS pointers
+- the content of a file that a commit renames or copies without a change
+- names of branches, tags and authors, and the message of a tag
 - a name that is split over two lines
-- commits for which git runs no hook: `git commit --no-verify`, `git revert`, and the picks of a rebase or a clean cherry-pick. A merge without conflicts runs only `commit-msg`.
+- commits for which git runs neither hook: `git commit --no-verify`, `git am`, `git revert`, and the picks of a rebase or a clean cherry-pick. A merge without conflicts runs only `commit-msg`.
 - comment lines in an edited message when you give `--cleanup=verbatim`, `whitespace` or `scissors` on the command line. With `commit.cleanup` in the config they are checked.
 
-With `git commit -v` or `commit.verbose`, the message file also holds the diff of the commit, with its removed and unchanged lines. The hook searches them too, so even a commit that removes a matching name is blocked until you make it with `--no-verbose`.
+With `git commit -v` or `commit.verbose`, the message file also holds the diff of the commit, with its removed and unchanged lines. The hook searches them too, so even a commit that removes a matching name is blocked until you make it without `-v`, or with `--no-verbose`.
 
 ## Allow a directory
 
@@ -101,7 +106,7 @@ A person decides this. A coding agent must never set the variable; it has to ask
 
 ## Speed
 
-The hook adds about a millisecond to an ordinary commit on top of the `git diff` it runs. It searches while git writes, and it reads long lines in pieces, so its own memory stays small.
+Both hooks together add about 4 ms to a small commit with 10 patterns, and about 13 ms with 100. The time grows with the number of patterns, because each run builds the search again. For a large commit most of the time is git's own diff. The program reads long lines in pieces, so its memory does not grow with the commit.
 
 ## Development
 
