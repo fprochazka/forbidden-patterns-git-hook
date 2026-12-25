@@ -1,6 +1,7 @@
 //! Walks the output of `git diff --unified=0` as it arrives and searches the added lines.
 
 use crate::matcher::{GaveUp, Matcher};
+use regex_automata::PatternID;
 use std::io::{ErrorKind, Read};
 
 /// A longer line is searched piece by piece and dropped, so that no line has to fit into memory.
@@ -12,7 +13,7 @@ const KEPT: usize = 10_000;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Hits {
-    /// `<file>:<line>: <text>` for each added line that matches.
+    /// ` (group "<name>") in <file>:<line>: <text>` for each added line that matches.
     pub lines: Vec<Vec<u8>>,
     /// There are more than were kept.
     pub more: bool,
@@ -143,8 +144,8 @@ impl Walk<'_, '_> {
 
     fn whole_line(&mut self, line: &[u8]) -> Result<(), String> {
         if self.is_added(line, true)? {
-            if self.matcher.is_match(&line[1..])? {
-                self.hit(&line[1..], true);
+            if let Some(group) = self.matcher.find(&line[1..])? {
+                self.hit(&line[1..], true, group);
             }
             self.line_number += 1;
         }
@@ -175,20 +176,21 @@ impl Walk<'_, '_> {
             }
         };
         if added {
-            if self.matcher.end(search)? {
-                self.hit(&head, false);
+            if let Some(group) = self.matcher.end(search)? {
+                self.hit(&head, false, group);
             }
             self.line_number += 1;
         }
         Ok(left)
     }
 
-    fn hit(&mut self, text: &[u8], whole: bool) {
+    fn hit(&mut self, text: &[u8], whole: bool, group: PatternID) {
         if self.hits.lines.len() == KEPT {
             self.hits.more = true;
             return;
         }
-        let mut message = [&self.file[..], format!(":{}: ", self.line_number).as_bytes()].concat();
+        let mut message =
+            [format!(" (group {:?}) in ", self.matcher.name(group)).as_bytes(), &self.file, format!(":{}: ", self.line_number).as_bytes()].concat();
         let mut shown = text.iter().copied().filter(|b| *b != 0);
         message.extend(shown.by_ref().take(SHOWN));
         if shown.next().is_some() || !whole {
@@ -201,13 +203,18 @@ impl Walk<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::matcher::Patterns;
+    use crate::matcher::{Patterns, usable};
+
+    fn automaton(file: &[u8]) -> Patterns {
+        let patterns = std::str::from_utf8(file).unwrap().lines().map(|line| usable(line).unwrap()).collect();
+        Patterns::join(&[("g".to_string(), patterns)]).unwrap()
+    }
 
     fn hits(diff: &[u8], buffer: usize) -> Result<Vec<String>, String> {
-        let patterns = Patterns::read(b"qvornak\n^fenwyck\ngrombel$\n^$\n").ok().ok_or("patterns")?;
+        let patterns = automaton(b"qvornak\n^fenwyck\ngrombel$\n^$\n");
         let found = search(diff, &mut patterns.matcher(), buffer)?;
         assert!(!found.more);
-        Ok(found.lines.iter().map(|line| String::from_utf8_lossy(line).into_owned()).collect())
+        Ok(found.lines.iter().map(|line| String::from_utf8_lossy(line).strip_prefix(" (group \"g\") in ").unwrap().to_string()).collect())
     }
 
     const HEAD: &str = "diff --git a/f b/f\nindex 1..2 100644\n--- a/f\n+++ b/f\n";
@@ -264,7 +271,7 @@ mod tests {
 
     #[test]
     fn a_nul_at_every_border_of_a_long_line() {
-        let patterns = Patterns::read(b"a.b\n\\bqvornak\ngrombel$").ok().unwrap();
+        let patterns = automaton(b"a.b\n\\bqvornak\ngrombel$");
         let texts = [
             ("a\0b", true),
             ("a\0\0b", false),
@@ -313,18 +320,18 @@ mod tests {
             }
         }
         for start in [HEAD.to_string(), format!("+{}", " ".repeat(500))] {
-            let patterns = Patterns::read(b"qvornak").ok().unwrap();
+            let patterns = automaton(b"qvornak");
             assert_eq!(search(start.as_bytes().chain(Broken), &mut patterns.matcher(), 100), Err("broken pipe".into()));
         }
     }
 
     #[test]
     fn long_text_and_many_hits_are_cut() {
-        let patterns = Patterns::read(b"qvornak").ok().unwrap();
+        let patterns = automaton(b"qvornak");
         for (length, cut) in [(993, false), (994, true), (3000, true)] {
             let diff = format!("+qvornak{}", "x".repeat(length));
             let found = search(diff.as_bytes(), &mut patterns.matcher(), 5000).unwrap();
-            assert_eq!(found.lines[0].len(), ":1: ".len() + diff.len().min(1001) - 1 + if cut { " […]".len() } else { 0 });
+            assert_eq!(found.lines[0].len(), " (group \"g\") in :1: ".len() + diff.len().min(1001) - 1 + if cut { " […]".len() } else { 0 });
         }
         let found = search("+qvornak\n".repeat(KEPT + 1).as_bytes(), &mut patterns.matcher(), 5000).unwrap();
         assert!(found.lines.len() == KEPT && found.more);

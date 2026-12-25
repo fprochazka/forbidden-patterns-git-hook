@@ -21,7 +21,7 @@ os.makedirs(HOME + "/.cargo/bin")
 os.makedirs(HOME + "/.config")
 os.makedirs(HOME + "/projects")
 os.symlink(HOOK, PROGRAM)
-for name, text in ((".config/forbidden-patterns.txt", "zubat\n"), (".config/forbidden-patterns.gitconfig", SETTINGS), (".gitconfig", INCLUDE)):
+for name, text in ((".config/forbidden-patterns.toml", toml("zubat")), (".config/forbidden-patterns.gitconfig", SETTINGS), (".gitconfig", INCLUDE)):
     with open(f"{HOME}/{name}", "w") as f:
         f.write(text)
 OK = {"clean": b"x\n"}
@@ -54,8 +54,8 @@ def every_check(repo, where):
     go(repo, f"{where}, clean", True)
     go(repo, f"{where}, a name in the content", False, files={"a": b"zubat\n"}, shows=NAME)
     go(repo, f"{where}, a name in a path", False, files={"zubat/a": b"x\n"}, shows=b"in the path zubat/a")
-    go(repo, f"{where}, a name in the message", False, "-m", "a zubat", shows=b"commit-msg: forbidden identifier on line 1: a zubat")
-    go(repo, f"{where}, a comment line in -m", False, "-m", "#zubat", shows=b"commit-msg: forbidden identifier on line 1: #zubat")
+    go(repo, f"{where}, a name in the message", False, "-m", "a zubat", shows=b"commit-msg: forbidden identifier (group \"all\") on line 1: a zubat")
+    go(repo, f"{where}, a comment line in -m", False, "-m", "#zubat", shows=b"commit-msg: forbidden identifier (group \"all\") on line 1: #zubat")
 
 
 inside = Clone(HOME + "/projects/inside")

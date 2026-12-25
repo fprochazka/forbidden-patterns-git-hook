@@ -20,12 +20,12 @@ This puts the program into `~/.cargo/bin`. To update it, run `git pull` and the 
 
 > **Warning:** this needs git 2.54 or newer. An older git ignores these hooks without a message, so nothing is checked. Run `git --version` first. For an older git, use the hook files below.
 
-1. Write the patterns file, one pattern per line, outside every repository. Here it is `~/.config/forbidden-patterns.txt`.
+1. Write [the patterns file](#the-patterns-file) outside every repository. Here it is `~/.config/forbidden-patterns.toml`.
 2. Save this as `~/.config/forbidden-patterns.gitconfig`. The names in quotes are free, but a name must not be the name of a git event such as `pre-commit`.
 
    ```ini
    [hooks]
-       forbiddenPatternsFile = ~/.config/forbidden-patterns.txt
+       forbiddenPatternsFile = ~/.config/forbidden-patterns.toml
    [hook "forbidden-patterns-pre-commit"]
        event = pre-commit
        command = ~/.cargo/bin/forbidden-patterns-git-hook pre-commit
@@ -47,6 +47,8 @@ This puts the program into `~/.cargo/bin`. To update it, run `git pull` and the 
        path = ~/.config/forbidden-patterns.gitconfig
    ```
 
+   Keep the slash at the end of the folder. Without it, the include covers nothing below the folder.
+
 4. Check in a repository that both hooks are active. An older git answers with an error.
 
    ```shell
@@ -60,7 +62,7 @@ The worktrees of a repository are covered too. The hook files of a repository st
 
 This also works with a git older than 2.54.
 
-1. Write the patterns file and tell git where it is: `git config --global hooks.forbiddenPatternsFile '~/.config/forbidden-patterns.txt'`.
+1. Write the patterns file and tell git where it is: `git config --global hooks.forbiddenPatternsFile '~/.config/forbidden-patterns.toml'`.
 2. Add the two files below to a tracked directory, for example `scripts/hooks`, and make them executable.
 3. Run `git config core.hooksPath scripts/hooks` in every clone.
 
@@ -82,18 +84,33 @@ PATH="${PATH:+$PATH:}$HOME/.local/bin:$HOME/.cargo/bin" forbidden-patterns-git-h
 
 **A clone that has none of these settings is not guarded, and nothing reports it.** git copies no settings with a clone. Only the include for a folder covers new clones.
 
-The hook refuses every commit when something is wrong: no setting, no file, no patterns, a pattern it cannot use, a git call that fails. To check a new patterns file, run `forbidden-patterns-git-hook pre-commit` with nothing staged.
+The hook refuses every commit when something is wrong: no setting, no file, a mistake in the file, a git call that fails. To check a new patterns file, run `forbidden-patterns-git-hook pre-commit` with nothing staged.
+
+## The patterns file
+
+The file is [TOML](https://toml.io), whatever its name is. It holds groups of patterns:
+
+```toml
+[groups.everywhere]
+patterns = ['initech\.example']
+
+[groups.acme]
+allowed_in = ["~/projects/acme"]
+patterns = [
+  '\bacme\b',
+  'acme-[0-9]+',
+]
+```
+
+`allowed_in` is for names that are fine in one group of repositories and not in others. The group does not apply to a repository that lies in one of these folders. Without `allowed_in`, it applies everywhere.
+
+- A folder starts with `/` or `~/`. One that does not exist changes nothing.
+- A worktree in another place follows its main repository, and a submodule its parent.
+- Write a pattern in single quotes. In double quotes, TOML reads `\b` as a backspace, and the hook refuses the pattern.
+- A mistake in any group blocks every commit, also where the group does not apply. An unknown key is a mistake too.
+- The messages show the name of a group, but never a pattern.
 
 ## Patterns
-
-```text
-# Blank lines and lines that start with # are ignored.
-acme
-\bjdoe\b
-build[0-9]+\.example\.com
-(^|[^a-z])initech
-project[-_ ]?(falcon|osprey)
-```
 
 A pattern is a GNU extended regular expression, as `grep -E` reads it. Upper and lower case are the same. The hook accepts a part of that syntax:
 
@@ -101,15 +118,13 @@ A pattern is a GNU extended regular expression, as `grep -E` reads it. Upper and
 - `.`, `\w`, `\W`, `\s`, `\S`
 - brackets, also negated, with single ASCII characters, POSIX classes such as `[[:digit:]]`, and ranges within `a-z`, `A-Z` or `0-9`
 - `*`, `+`, `?`, `{2}`, `{2,}`, `{2,5}`, `{,5}` after one character or bracket, with counts up to 1000
-- alternatives with `|`, also in a group, but no group inside a group and no repetition of a group
-- `^` at the start and `$` at the end of the pattern or of an alternative, also in a group that stands there: `(^|[^a-z])foo`, `foo([^a-z]|$)`
-- `\b` at the start or the end of the pattern or of an alternative outside a group, beside a letter, a digit or `_`
+- alternatives with `|`, also in parentheses, but no parentheses inside others and no repetition after them
+- `^` at the start and `$` at the end of the pattern or of an alternative, also in parentheses that stand there: `(^|[^a-z])foo`, `foo([^a-z]|$)`
+- `\b` at the start or the end of the pattern or of an alternative outside parentheses, beside a letter, a digit or `_`
 
-The hook refuses everything else and every pattern that matches each line. It then prints the line number and the reason, never the pattern.
+The hook refuses everything else and every pattern that matches each line. It then prints the line number and the reason.
 
 An accepted pattern finds every line that `grep -aiE` finds. This is tested against GNU grep 3.11 in the locales `en_US.UTF-8`, `cs_CZ.UTF-8` and `C`. It sometimes finds more: `[a-z]`, `[0-9]`, `\w` and `\s` also match every character outside ASCII, and `\b` always holds beside one. `[[:digit:]]` is exact. In a line with NUL bytes, a pattern matches with them or without them.
-
-A pattern does not see a line end. If the patterns file has Windows line ends, each pattern asks for a CR at the end.
 
 ## What it checks
 

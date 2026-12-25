@@ -4,6 +4,7 @@
 mod commit_msg;
 mod diff;
 mod git;
+mod groups;
 pub mod matcher;
 mod paths;
 pub mod pattern;

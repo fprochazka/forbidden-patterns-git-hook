@@ -1,5 +1,14 @@
 use super::*;
-use crate::matcher::{Patterns, Unusable};
+use crate::matcher::{Patterns, usable};
+
+fn joined_in(patterns: &[&str], cache_bytes: usize) -> Option<Patterns> {
+    let patterns = patterns.iter().map(|text| usable(text)).collect::<Result<Vec<_>, _>>().ok()?;
+    Patterns::join_with(&[(String::new(), patterns)], cache_bytes)
+}
+
+fn automaton(patterns: &[&str]) -> Option<Patterns> {
+    joined_in(patterns, 32 << 20)
+}
 
 // --- a second reading of the parsed pattern: slow, plain, and without the automaton
 
@@ -214,7 +223,7 @@ fn the_automaton_agrees_with_the_reference() {
     let (mut accepted, mut hits) = (0, 0);
     for _ in 0..6000 {
         let text = (0..=r.below(2)).map(|_| random_alternative(&mut r, false)).collect::<Vec<_>>().join("|");
-        let (Ok(pattern), Ok(patterns)) = (Pattern::parse(text.as_bytes()), Patterns::read(text.as_bytes())) else { continue };
+        let (Ok(pattern), Some(patterns)) = (Pattern::parse(&text), automaton(&[&text])) else { continue };
         accepted += 1;
         let mut matcher = patterns.matcher();
         for _ in 0..40 {
@@ -224,7 +233,12 @@ fn the_automaton_agrees_with_the_reference() {
             let piece = 1 + r.below(3);
             let mut state = matcher.start().unwrap();
             line.chunks(piece).for_each(|bytes| matcher.feed(&mut state, bytes).unwrap());
-            assert_eq!(matcher.end(state), Ok(expected), "in pieces of {piece}: {text:?} against {:?}", line.escape_ascii().to_string());
+            assert_eq!(
+                matcher.end(state).map(|group| group.is_some()),
+                Ok(expected),
+                "in pieces of {piece}: {text:?} against {:?}",
+                line.escape_ascii().to_string()
+            );
             hits += usize::from(expected);
         }
     }
@@ -235,10 +249,9 @@ fn the_automaton_agrees_with_the_reference() {
 fn many_patterns_in_one_automaton_find_what_each_finds_alone() {
     let mut r = Random(0x2545_F491_4F6C_DD1D);
     for _ in 0..60 {
-        let texts: Vec<String> =
-            std::iter::repeat_with(|| random_alternative(&mut r, false)).filter(|t| Patterns::read(t.as_bytes()).is_ok()).take(30).collect();
-        let alone: Vec<Pattern> = texts.iter().map(|t| Pattern::parse(t.as_bytes()).unwrap()).collect();
-        let together = Patterns::read(texts.join("\n").as_bytes()).unwrap();
+        let texts: Vec<String> = std::iter::repeat_with(|| random_alternative(&mut r, false)).filter(|t| automaton(&[t]).is_some()).take(30).collect();
+        let alone: Vec<Pattern> = texts.iter().map(|t| Pattern::parse(t).unwrap()).collect();
+        let together = automaton(&texts.iter().map(String::as_str).collect::<Vec<_>>()).unwrap();
         let mut matcher = together.matcher();
         for _ in 0..200 {
             let line = random_line(&mut r);
@@ -250,7 +263,7 @@ fn many_patterns_in_one_automaton_find_what_each_finds_alone() {
 #[test]
 fn a_full_cache_loses_no_match() {
     let texts = ["a.{0,30}b[^c]{2,9}k", "[^a]{5,20}s.{3}i$", r"1\W{0,9}h{2}", "(^|[^a-z])a.{7}c", r"\bk[^1]{1,12}_"];
-    let [small, large] = [60_000, 256 << 20].map(|cache_bytes| Patterns::read_with(texts.join("\n").as_bytes(), cache_bytes).ok().unwrap());
+    let [small, large] = [60_000, 256 << 20].map(|cache_bytes| joined_in(&texts, cache_bytes).unwrap());
     let (mut matcher, mut never_full) = (small.matcher(), large.matcher());
     let mut r = Random(0x1234_5678_9ABC_DEF1);
     let (mut hits, mut full, mut full_with_nul) = (0, 0, 0);
@@ -261,7 +274,7 @@ fn a_full_cache_loses_no_match() {
         let (before, _) = matcher.clear_counts();
         let mut state = matcher.start().unwrap();
         line.chunks(5).for_each(|bytes| matcher.feed(&mut state, bytes).unwrap());
-        assert_eq!(matcher.end(state), Ok(expected), "in pieces: {:?}", line.escape_ascii().to_string());
+        assert_eq!(matcher.end(state).map(|group| group.is_some()), Ok(expected), "in pieces: {:?}", line.escape_ascii().to_string());
         let (after, with_nul) = matcher.clear_counts();
         hits += usize::from(expected);
         full += after - before;
@@ -271,10 +284,33 @@ fn a_full_cache_loses_no_match() {
     assert!((300..2700).contains(&hits) && full > 100 && full_with_nul > 0, "{hits} hits, full {full} times, with NUL {full_with_nul} times");
 }
 
+#[test]
+fn a_match_names_its_group() {
+    let groups = [("first", "acme|x$"), ("second", "corp|^x"), ("third", "a.b")].map(|(name, pattern)| (name.to_string(), vec![usable(pattern).unwrap()]));
+    let patterns = Patterns::join(&groups).unwrap();
+    let mut matcher = patterns.matcher();
+    for (line, expected) in [
+        (&b"an acme"[..], "first"),
+        (b"corp acme", "second"),
+        (b"acme corp", "first"),
+        (b"xy", "second"),
+        (b"yx", "first"),
+        (b"a\0b", "third"),
+        (b"a\0c x", "first"),
+    ] {
+        let group = matcher.find(line).unwrap().unwrap();
+        assert_eq!(matcher.name(group), expected);
+        let mut state = matcher.start().unwrap();
+        line.chunks(1).for_each(|bytes| matcher.feed(&mut state, bytes).unwrap());
+        assert_eq!(matcher.end(state), Ok(Some(group)));
+    }
+    assert_eq!(matcher.find(b"nothing"), Ok(None));
+}
+
 // --- fixed patterns
 
 fn matches(pattern: &str, line: &[u8]) -> bool {
-    let patterns = Patterns::read(pattern.as_bytes()).unwrap_or_else(|e| panic!("{pattern:?} is refused: {e:?}"));
+    let patterns = automaton(&[pattern]).unwrap_or_else(|| panic!("{pattern:?} is refused: {:?}", usable(pattern)));
     patterns.matcher().is_match(line).unwrap()
 }
 
@@ -329,8 +365,8 @@ fn a_nul_is_a_character_too() {
 #[test]
 fn refused_patterns() {
     let cases: &[(&str, &[&str])] = &[
-        ("repeats a group", &["(ab)+", "(ab){2}", "(^a){2,}", "(ab)*c"]),
-        ("group inside a group", &["((a)b)", "(a|(b))"]),
+        ("repetition after parentheses", &["(ab)+", "(ab){2}", "(^a){2,}", "(ab)*c"]),
+        ("parentheses inside parentheses", &["((a)b)", "(a|(b))"]),
         ("two repetitions", &["a+?", "a**", "a{2}{3}"]),
         ("^ that is not at the start", &["a^b", "^^a", "a|b^", "(a^)", "a(^|b)", "a?(^|b)c", "^a(^$)"]),
         ("$ that is not at the end", &["$a", "a$b", "a$$", "(a$b)", "$^", "(b|$)c", "(^$)a"]),
@@ -339,7 +375,7 @@ fn refused_patterns() {
         ("repeats an anchor", &["a$*", r"a\b+", "a$+"]),
         ("repetition with nothing before it", &["*", "+a", "^*", "a|*b", "(?i)a", "(*a)", "{2}", r"\b*"]),
         ("a { that does not start a repetition", &["a{", "a{x}", "a{1", "a{2,1}", "a{1001}", "a{99999999999999999999}", "a{,}", "a{}"]),
-        ("empty alternative or group", &["a|", "|a", "a||b", "()", "(|a)", "(a|)b"]),
+        ("empty alternative or empty parentheses", &["a|", "|a", "a||b", "()", "(|a)", "(a|)b"]),
         ("without its", &["(", "(a", "(a|", "(^", "a)", "a)(", "[a", "[", "[]", "[^]", "[[:alpha:"]),
         ("ends in a backslash", &["a\\"]),
         ("back-reference", &[r"(a)\1"]),
@@ -354,34 +390,18 @@ fn refused_patterns() {
     ];
     for (reason, patterns) in cases {
         for pattern in *patterns {
-            match Patterns::read(format!("# head\n\nfine\n{pattern}\n").as_bytes()) {
-                Err(Unusable::Refused(lines)) => {
-                    let [(4, given)] = lines[..] else { panic!("{pattern:?}: {lines:?}") };
-                    assert!(given.contains(reason), "{pattern:?} is refused because {given:?}");
-                }
-                Err(other) => panic!("{pattern:?}: {other:?}"),
+            match usable(pattern) {
+                Err(given) => assert!(given.contains(reason), "{pattern:?} is refused because {given:?}"),
                 Ok(_) => panic!("{pattern:?} is accepted"),
             }
         }
     }
-    assert!(matches!(Pattern::parse(b"a\xff"), Err("it has bytes that are not UTF-8")));
-    assert!(matches!(Pattern::parse(b"a\0"), Err("it has a newline or a NUL character")));
-}
-
-#[test]
-fn a_patterns_file() {
-    assert!(matches!(Patterns::read(b""), Err(Unusable::Empty)));
-    assert!(matches!(Patterns::read(b"\n# a\n \t\r\n  # b\r\n"), Err(Unusable::Empty)));
-    assert!(matches!(&Patterns::read(b"a|\nb\n(\n"), Err(Unusable::Refused(lines)) if lines.iter().map(|(n, _)| *n).eq([1, 3])));
-    // Without a newline at the end, with an indented pattern, and with a CR that belongs to the pattern.
-    let patterns = Patterns::read(b"acme\r\n  corp").ok().unwrap();
-    let mut matcher = patterns.matcher();
-    let found = [&b"acme"[..], b"acme\r", b"corp", b"a  corp"].map(|line| matcher.is_match(line).unwrap());
-    assert_eq!(found, [false, true, false, true]);
+    assert!(matches!(Pattern::parse(""), Err("it is empty")));
+    assert!(matches!(Pattern::parse("a\0"), Err("it has a newline or a NUL character")));
 }
 
 #[test]
 fn patterns_beyond_the_memory_limits_are_refused() {
-    let heavy = (0..2000).map(|i| format!("x{i}.{{1000}}y")).collect::<Vec<_>>().join("\n");
-    assert!(matches!(Patterns::read(heavy.as_bytes()), Err(Unusable::TooLarge)));
+    let heavy: Vec<Pattern> = (0..2000).map(|i| usable(&format!("x{i}.{{1000}}y")).unwrap()).collect();
+    assert!(Patterns::join(&[(String::new(), heavy)]).is_none());
 }

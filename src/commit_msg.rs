@@ -15,6 +15,7 @@ const CUT: &[u8] = b" ------------------------ >8 ------------------------";
 const REFUSED: &str = "commit-msg: checking the message failed, refusing the commit.\n";
 
 struct Hit<'a> {
+    group: &'a str,
     line_number: usize,
     text: &'a [u8],
     below_cut: bool,
@@ -29,7 +30,7 @@ pub fn check(file: &[u8]) -> Check {
     // git sets GIT_EDITOR to : for the hook when it opened no editor. It then keeps every line of the message.
     let edited = std::env::var_os("GIT_EDITOR").is_none_or(|editor| editor != ":");
     let comment = if edited { removed_comments().map_err(refused)? } else { None };
-    let patterns = setting.patterns()?;
+    let Some(patterns) = setting.patterns()? else { return Ok(()) };
     let message = std::fs::read(file).map_err(|e| refused(format!("the message cannot be read: {e}")))?;
 
     let hits = search(&message, comment.as_deref(), &mut patterns.matcher()).map_err(refused)?;
@@ -38,7 +39,7 @@ pub fn check(file: &[u8]) -> Check {
     }
     let mut out = vec![];
     for hit in &hits {
-        out.extend([format!("commit-msg: forbidden identifier on line {}: ", hit.line_number).as_bytes(), hit.text, b"\n"].concat());
+        out.extend([format!("commit-msg: forbidden identifier (group {:?}) on line {}: ", hit.group, hit.line_number).as_bytes(), hit.text, b"\n"].concat());
     }
     out.extend(format!("commit-msg: {} message line(s) match a forbidden pattern. Reword the message.\n", hits.len()).bytes());
     if hits.iter().any(|hit| hit.below_cut) {
@@ -75,14 +76,16 @@ fn removed_comments() -> Result<Option<Vec<u8>>, String> {
     Ok((removes && known).then(|| comment.to_vec()))
 }
 
-fn search<'a>(message: &'a [u8], comment: Option<&[u8]>, matcher: &mut Matcher) -> Result<Vec<Hit<'a>>, String> {
+fn search<'a>(message: &'a [u8], comment: Option<&[u8]>, matcher: &mut Matcher<'a>) -> Result<Vec<Hit<'a>>, String> {
     let mut hits = vec![];
     let mut below_cut = false;
     // The text after the last newline is a line too. When the message ends in a newline it is empty and git has no such line.
     let message = message.strip_suffix(b"\n").unwrap_or(message);
     for (i, text) in message.split(|b| *b == b'\n').enumerate() {
-        if !comment.is_some_and(|comment| text.starts_with(comment)) && matcher.is_match(text)? {
-            hits.push(Hit { line_number: i + 1, text, below_cut });
+        if !comment.is_some_and(|comment| text.starts_with(comment))
+            && let Some(group) = matcher.find(text)?
+        {
+            hits.push(Hit { group: matcher.name(group), line_number: i + 1, text, below_cut });
         }
         below_cut |= text.ends_with(CUT);
     }

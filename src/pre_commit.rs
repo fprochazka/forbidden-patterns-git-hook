@@ -16,7 +16,7 @@ const DIFF: [&str; 7] = ["diff", "--cached", "--unified=0", "--no-color", "--no-
 const ADDED_PATHS: [&str; 7] = ["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=A", "--no-relative"];
 
 pub fn check() -> Check {
-    // All four run at once: git needs most of the time, and one after the other they need twice as long.
+    // All git calls run at once: git needs most of the time, and one after the other they need twice as long.
     let setting = Setting::ask("pre-commit", "the commit", REFUSED)?;
     // A diff or textconv driver can hide a name that is in the file, or show one in a file that git calls binary. So the diff is
     // searched as the file is and as the drivers show it.
@@ -28,7 +28,7 @@ pub fn check() -> Check {
     if !DIFF.is_empty() {
         panic!("a panic for the tests");
     }
-    let patterns = setting.patterns()?;
+    let Some(patterns) = setting.patterns()? else { return Ok(()) };
 
     let (raw, driven, paths) = thread::scope(|scope| {
         let driven = thread::Builder::new().spawn_scoped(scope, || search_diff(driven, &patterns));
@@ -58,20 +58,20 @@ fn search_diff(mut git: Git, patterns: &Patterns) -> Result<Hits, String> {
     }
 }
 
-fn search_paths(git: Git, patterns: &Patterns) -> Result<Vec<Vec<u8>>, String> {
+fn search_paths(git: Git, patterns: &Patterns) -> Result<Vec<(String, Vec<u8>)>, String> {
     match git.read()? {
         (added, Some(0)) => paths::search(&added, &mut patterns.matcher()),
         _ => Err("reading the list of new paths failed, see the errors above".into()),
     }
 }
 
-fn report(raw: Hits, driven: Hits, paths: Vec<Vec<u8>>) -> Check {
+fn report(raw: Hits, driven: Hits, paths: Vec<(String, Vec<u8>)>) -> Check {
     let more = raw.more || driven.more;
     let mut seen = HashSet::new();
     let mut out = vec![];
     for line in raw.lines.iter().chain(&driven.lines) {
         if seen.insert(line) {
-            out.extend([b"pre-commit: forbidden identifier in ", &line[..], b"\n"].concat());
+            out.extend([b"pre-commit: forbidden identifier", &line[..], b"\n"].concat());
         }
     }
     if !seen.is_empty() {
@@ -84,8 +84,8 @@ fn report(raw: Hits, driven: Hits, paths: Vec<Vec<u8>>) -> Check {
             .bytes(),
         );
     }
-    for path in &paths {
-        out.extend(format!("pre-commit: forbidden identifier in the path {}\n", paths::quoted(path)).bytes());
+    for (group, path) in &paths {
+        out.extend(format!("pre-commit: forbidden identifier (group {group:?}) in the path {}\n", paths::quoted(path)).bytes());
     }
     if !paths.is_empty() {
         out.extend(

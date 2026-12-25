@@ -8,15 +8,18 @@ A git hook in Rust that refuses commits which add a forbidden word. [README.md](
 - **Every failure blocks the commit and prints a line.** No `unwrap`, `expect` or `panic!` on input; clippy refuses them. A git call counts only when it exits with 0.
 - **Never print a pattern**, also not in an error: the output can end up in a public log.
 - **No private data here.** Invented words and `example.com` only, in code, tests and commit messages.
+- **A setting in doubt makes the check stricter, never weaker.** An unknown key in the patterns file blocks. A folder that cannot be resolved switches no group off.
 - The program never writes the message file, and it never suggests `--no-verify`.
 - `FORBIDDEN_PATTERNS_ALLOW_DIR` is a decision of a person. Do not set it for a commit; ask.
 
 ## Structure
 
 - `src/pattern.rs` reads one pattern and translates it for `regex-automata`. Its tests hold a second, slow matcher that works without the automaton.
-- `src/matcher.rs` reads the patterns file and searches a line for all patterns at once, also when the line arrives in pieces. It searches a line with a NUL byte twice, without the NUL and with it as a character.
+- `src/groups.rs` reads the patterns file and decides whether a group applies here. Never print a message of the TOML parser: it could quote the file.
+- `src/setting.rs` finds the patterns file and joins the groups that apply.
+- `src/matcher.rs` searches a line for all patterns at once, also when the line arrives in pieces. It searches a line with a NUL byte twice, without the NUL and with it as a character.
 - `src/diff.rs` walks `git diff`. It trusts the counts in the hunk headers, never the look of a line.
-- `src/pre_commit.rs` runs four git calls at once: the setting, the raw diff, the diff with drivers, and the new paths. `src/paths.rs` checks the paths.
+- `src/pre_commit.rs` runs all git calls at once: the setting, the place of the repository, the raw diff, the diff with drivers, and the new paths. `src/paths.rs` checks the paths.
 - `src/commit_msg.rs` decides which lines of the message git keeps.
 - `examples/matching_lines.rs` gives the matcher to the comparison with grep.
 - `scripts/hooks` checks the commits of this repository with two shell scripts. They do not depend on the program they guard.
@@ -53,4 +56,4 @@ The fuzz found behavior that no manual describes. Keep these in mind before you 
 - grep takes byte sequences of up to six bytes for one character.
 - `[0-9]` can match digits of other scripts, and other ranges follow the collation of the locale.
 - After a character outside ASCII, a repetition in the C locale repeats only the last byte.
-- grep matches `a` with `(^a){2,}` and `_` with `^($)_($)`. That is why groups have no repetition, and why an anchor is accepted only in a group at that end of the pattern.
+- grep matches `a` with `(^a){2,}` and `_` with `^($)_($)`. That is why no repetition follows parentheses, and why an anchor in them is accepted only at that end of the pattern.

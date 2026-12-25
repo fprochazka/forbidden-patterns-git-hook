@@ -10,12 +10,18 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOK = os.path.abspath(os.environ.get("HOOK", ROOT + "/target/release/forbidden-patterns-git-hook"))
 REFUSED = b"pre-commit: checking the staged changes failed, refusing the commit.\n"
+GROUP = b'(group "all")'
 GIT_FAILED = b"pre-commit: reading the staged diff failed, see the errors above. A diff or textconv driver from the git config can be the cause.\n"
 
 
 def scratch(name):
     os.makedirs(ROOT + "/tests/work", exist_ok=True)
     return tempfile.mkdtemp(prefix=name + "-", dir=ROOT + "/tests/work")
+
+
+def toml(patterns):
+    """A patterns file with one group, from patterns that are separated by newlines."""
+    return "[groups.all]\npatterns = [\n" + "".join(f"  '{p}',\n" for p in patterns.split("\n") if p) + "]\n"
 
 
 def raw(x):
@@ -40,14 +46,15 @@ def environment(extra=None):
 
 class Repo:
     def __init__(self, path, patterns):
-        self.path, self.patterns = path, path + ".patterns"
+        self.path, self.patterns = path, path + ".toml"
         self.git("init", "-q", "-b", "main", path, cwd="/")
         self.set_patterns(patterns)
         self.git("config", "hooks.forbiddenPatternsFile", self.patterns)
 
     def set_patterns(self, patterns):
+        """Bytes are the whole file, text is one pattern per line."""
         with open(self.patterns, "wb") as f:
-            f.write(raw(patterns))
+            f.write(patterns if isinstance(patterns, bytes) else toml(patterns).encode())
 
     def git(self, *args, cwd=None, check=True, extra=None):
         p = subprocess.run(["git", *args], cwd=cwd or self.path, env=environment(extra), capture_output=True)
@@ -85,10 +92,10 @@ class Repo:
 
 def blocked(hits=(), paths=()):
     """The exit code, stdout and stderr for the hits (file, line, text) and the new paths that match."""
-    err = b"".join(b"pre-commit: forbidden identifier in " + raw(f) + b":" + raw(n) + b": " + raw(t) + b"\n" for f, n, t in hits)
+    err = b"".join(b"pre-commit: forbidden identifier " + GROUP + b" in " + raw(f) + b":" + raw(n) + b": " + raw(t) + b"\n" for f, n, t in hits)
     if hits:
         err += b"pre-commit: %d staged line(s) match a forbidden pattern. Remove them, or amend the pattern file if the match is wrong.\n" % len(hits)
-    err += b"".join(b"pre-commit: forbidden identifier in the path " + raw(p) + b"\n" for p in paths)
+    err += b"".join(b"pre-commit: forbidden identifier " + GROUP + b" in the path " + raw(p) + b"\n" for p in paths)
     if paths:
         err += b"pre-commit: %d new path(s) match a forbidden pattern. Rename them.\n" % len(paths)
         err += b"pre-commit: only a person may decide that the name of a directory can be published, never a coding agent. "

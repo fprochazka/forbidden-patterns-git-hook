@@ -3,7 +3,7 @@
 from common import *
 
 C = Checks("failures")
-PATTERNS = "qvornak\nzubat\n^fenwyck\n"
+PATTERNS = "qvornak\nzubat\n^fenwyck"
 # More than a pipe holds, so that git is still writing when something breaks.
 filler = b"".join(b"line %d of some text that is only here to fill the pipes\n" % i for i in range(12_000))
 clean, dirty = Repo(C.work + "/clean", PATTERNS), Repo(C.work + "/dirty", PATTERNS)
@@ -46,6 +46,22 @@ for label, how in HOW.items():
     d = fake(how, "ls-tree")
     C.eq(f"ls-tree {label}: no directory counts as published", named.run(extra={"PATH": d + ":/usr/bin:/bin"}), blocked(paths=["qvornak/b"]))
 C.eq("ls-tree works", named.run(), blocked())
+
+# --- the question where the repository lies, which matters only to a file with folders
+grouped = Repo(C.work + "/grouped", "")
+grouped.git("config", "hooks.forbiddenPatternsFile", C.work + "/grouped.toml")
+grouped.stage({"a": b"qvornak\n"})
+for folders in ("", f"allowed_in = ['{C.work}/grouped']\n"):
+    with open(C.work + "/grouped.toml", "w") as f:
+        f.write(f"[groups.all]\n{folders}patterns = ['qvornak']\n")
+    if folders:
+        C.eq("git rev-parse works", grouped.run(), blocked())
+        for label, how in HOW.items():
+            broken(f"git rev-parse {label}", grouped, how, "--git-common-dir", want=b"git rev-parse failed")
+        broken("git rev-parse prints nothing", grouped, "exit 0", "--git-common-dir", want=b"git rev-parse failed")
+        broken("git rev-parse names a directory that does not exist: every group stays on", grouped, "echo /nonexistent/x; exit 0", "--git-common-dir", want=b"in a:1: qvornak")
+    else:
+        broken("git rev-parse fails and no group has a folder: nobody needs the answer", grouped, "exit 1", "--git-common-dir", want=b"in a:1: qvornak")
 
 # --- a diff that is cut or damaged although git reports success
 CUT = {

@@ -3,7 +3,7 @@
 from common import *
 
 C = Checks("pre-commit")
-PATTERNS = "# invented\n\nqvornak\n\\bzubat\\b\n^fenwyck\ngrombel$\nžluťák\n(xo|ox)pq\n"
+PATTERNS = "qvornak\n\\bzubat\\b\n^fenwyck\ngrombel$\nžluťák\n(xo|ox)pq\n"
 count = 0
 
 
@@ -82,11 +82,11 @@ case("removed lines that look like a diff", {"a": lines("x", "zubat")}, [("a", 2
 case("a name in a hunk header is committed already", {"a": lines("void qvornak() {", *"123456", "new")}, base={"a": lines("void qvornak() {", *"123456")})
 # --- patterns
 case("^$ finds the blank lines", {"a": lines("x", "", "y", "")}, [("a", 2, ""), ("a", 4, "")], patterns="^$")
-case("a pattern that starts with a digit and a colon", {"a": lines("7:x", "7")}, [("a", 1, "7:x")], patterns="\n7:x\n")
-case("a refused pattern", {"a": lines("clean")}, patterns="# head\n\nqvornak\n  # c\n(\nzubat\n", refused=b"pre-commit: the pattern on line 5 of the forbidden-patterns file cannot be used: it has a ( without its ).\n")
-case("a pattern for every line", {"a": lines("clean")}, patterns="z*", refused=b"pre-commit: the pattern on line 1 of the forbidden-patterns file cannot be used: it matches every line.\n")
-case("every refused pattern is named", {"a": lines("clean")}, patterns=b"\xffq\nqvornak\n(a)\\1\n",
-     refused=b"line 1 of the forbidden-patterns file cannot be used: it has bytes that are not UTF-8.\npre-commit: the pattern on line 3 of the forbidden-patterns file cannot be used: it has a back-reference.\n")
+case("a pattern that starts with a digit and a colon", {"a": lines("7:x", "7")}, [("a", 1, "7:x")], patterns="7:x")
+UNUSABLE = b"pre-commit: the forbidden-patterns file cannot be used. Line "
+case("a refused pattern", {"a": lines("clean")}, patterns="qvornak\n(\nzubat", refused=UNUSABLE + b'4, in the group "all": it has a ( without its ).\n')
+case("a pattern for every line", {"a": lines("clean")}, patterns="z*", refused=UNUSABLE + b'3, in the group "all": it matches every line.\n')
+case("every refused pattern is named", {"a": lines("clean")}, patterns="(a)+\nqvornak\n(a)\\1", refused=UNUSABLE + b'3, in the group "all": it has a repetition after parentheses.\n' + UNUSABLE + b'5, in the group "all": it has a back-reference.\n')
 # --- git settings
 STANDARD = dict(files={"a": lines("1", "2 qvornak", "3", "4", "5", "6 zubat", "7"), "d/b": lines("zubat")}, base={"a": lines(*"1234567")}, hits=[("a", 2, "2 qvornak"), ("a", 6, "6 zubat"), ("d/b", 1, "zubat")])
 for setting in ("diff.noprefix=true", "color.ui=always", "color.diff=always", "diff.colorMoved=zebra", "diff.interHunkContext=9", "diff.context=7", "diff.algorithm=histogram", "diff.wordRegex=.", "diff.relative=true",
@@ -188,19 +188,18 @@ case("the whole path matches", {"a/b": X}, paths=["a/b"], patterns="^a/b$")
 # --- the setting and the patterns file
 r = Repo(C.work + "/setting", PATTERNS)
 r.stage({"a": lines("clean")})
+FORM = b"[groups.everywhere]\npatterns = ['first pattern', 'second pattern']\n"
 NO_FILE = b"""pre-commit: no forbidden-patterns file, refusing to check the commit.
-pre-commit: write one extended regex per line to a file outside this repo, then run: git config hooks.forbiddenPatternsFile <path to that file>
-"""
-NO_PATTERNS = b"""pre-commit: the forbidden-patterns file holds no patterns, refusing to check the commit.
-pre-commit: write one extended regex per line to %s, or unset hooks.forbiddenPatternsFile to disable the guard.
-"""
-for name, content in [("an empty file", ""), ("only comments", "# a\n\n  \t\n #b\n"), ("only blank lines with CR", "\r\n\r\n")]:
+pre-commit: write the patterns to a file outside this repo, then run: git config hooks.forbiddenPatternsFile <path to that file>
+pre-commit: the file looks like this:
+""" + FORM
+for name, content, reason in [("an empty file", b"", b"the file has no groups"), ("only comments", b"# a\n\n", b"the file has no groups"), ("something else than TOML", b"qvornak\n", b"this is not valid TOML")]:
     r.set_patterns(content)
-    C.eq(name, r.run(), (1, b"", NO_PATTERNS % raw(r.patterns)))
+    C.eq(name, r.run(), (1, b"", UNUSABLE + b"1: " + reason + b".\npre-commit: the file looks like this:\n" + FORM + REFUSED))
 r.set_patterns(PATTERNS)
 C.eq("the setting is fine", r.run(), (0, b"", b""))
 os.chmod(r.patterns, 0)
-C.eq("a file that cannot be read", r.run(), (1, b"", NO_PATTERNS % raw(r.patterns)))
+C.eq("a file that cannot be read", r.run(), (1, b"", b"pre-commit: the forbidden-patterns file cannot be read: Permission denied (os error 13).\n" + REFUSED))
 os.unlink(r.patterns)
 C.eq("a missing file", r.run(), (1, b"", NO_FILE))
 r.git("config", "hooks.forbiddenPatternsFile", C.work)
@@ -210,12 +209,12 @@ C.eq("an empty setting", r.run(), (1, b"", NO_FILE))
 r.git("config", "--unset", "hooks.forbiddenPatternsFile")
 C.eq("no setting", r.run(), (1, b"", NO_FILE))
 with open(C.work + "/home.patterns", "w") as f:
-    f.write("zubat")
+    f.write(toml("zubat"))
 r.git("config", "hooks.forbiddenPatternsFile", "~/home.patterns")
 r.stage({"a": lines("zubat")})
 C.eq("~ stands for the home directory", r.run(extra={"HOME": C.work}), blocked([("a", 1, "zubat")]))
 # --- arguments
-for args in (["pre-push"], ["pre-commit", "x"], ["commit-msg"], ["commit-msg", "a", "b"], [""], ["--version", "x"]):
+for args in (["pre-push"], ["pre-commit", "x"], ["commit-msg"], ["commit-msg", "a", "b"], [""], ["--version", "x"], ["groups"], ["pre-push"]):
     C.eq(f"arguments {args}", r.run(*args), (1, b"", b"usage: forbidden-patterns-git-hook pre-commit | commit-msg <message file> | --version\n"))
 C.ok("--version", r.run("--version")[::2] == (0, b""), r.run("--version"))
 C.finish()

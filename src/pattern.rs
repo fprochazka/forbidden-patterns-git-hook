@@ -95,7 +95,7 @@ fn posix_class(name: &str) -> Option<fn(u8) -> bool> {
 }
 
 /// The whitespace of the C locale. The standard library leaves out the vertical tab.
-pub(crate) fn is_space(b: u8) -> bool {
+fn is_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t'..=b'\r')
 }
 
@@ -125,12 +125,12 @@ struct Parser {
     at: usize,
 }
 
-const MISPLACED_START: Refusal = "it has a ^ that is not at the start of the pattern, of an alternative, or of a group that stands there";
-const MISPLACED_END: Refusal = "it has a $ that is not at the end of the pattern, of an alternative, or of a group that stands there";
-const MISPLACED_BOUNDARY: Refusal = "it has a \\b that is not at the start or the end of the pattern or of an alternative outside a group";
+const MISPLACED_START: Refusal = "it has a ^ that is not at the start of the pattern, of an alternative, or of parentheses that stand there";
+const MISPLACED_END: Refusal = "it has a $ that is not at the end of the pattern, of an alternative, or of parentheses that stand there";
+const MISPLACED_BOUNDARY: Refusal = "it has a \\b that is not at the start or the end of the pattern or of an alternative outside parentheses";
 const BOUNDARY_NEIGHBOR: Refusal = "it has a \\b that does not stand beside a single letter, digit or _ without a repetition";
 const UNCLOSED: Refusal = "it has a ( without its )";
-const EMPTY: Refusal = "it has an empty alternative or group";
+const EMPTY: Refusal = "it has an empty alternative or empty parentheses";
 
 impl Parser {
     fn peek(&self) -> Option<char> {
@@ -227,13 +227,13 @@ impl Parser {
     fn item(&mut self, in_group: bool) -> Result<Item, Refusal> {
         if self.take_if('(') {
             if in_group {
-                return Err("it has a group inside a group");
+                return Err("it has parentheses inside parentheses");
             }
             let alternatives = self.alternatives(true)?;
             // Only the end of the pattern or a ) stops the alternatives, and the end is refused there.
             self.at += 1;
             if matches!(self.peek(), Some('*' | '+' | '?' | '{')) {
-                return Err("it repeats a group");
+                return Err("it has a repetition after parentheses");
             }
             return Ok(Item::Group(alternatives));
         }
@@ -432,11 +432,12 @@ impl Single {
 }
 
 impl Pattern {
-    /// Reads one line of the patterns file.
-    pub fn parse(line: &[u8]) -> Result<Pattern, Refusal> {
-        let text = std::str::from_utf8(line).map_err(|_| "it has bytes that are not UTF-8")?;
+    pub fn parse(text: &str) -> Result<Pattern, Refusal> {
         if text.contains(['\n', '\0']) {
             return Err("it has a newline or a NUL character");
+        }
+        if text.is_empty() {
+            return Err("it is empty");
         }
         let mut parser = Parser { chars: text.chars().collect(), at: 0 };
         let alternatives = parser.alternatives(false)?;

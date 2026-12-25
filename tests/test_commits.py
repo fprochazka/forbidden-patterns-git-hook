@@ -5,7 +5,7 @@ import re
 from common import *
 
 C = Checks("commits")
-PATTERNS = "qvornak\n\\bzubat\\b\n"
+PATTERNS = "qvornak\n\\bzubat\\b"
 CUT = " ------------------------ >8 ------------------------"
 with open(ROOT + "/README.md") as f:
     HOOKS = re.findall(r"```sh\n(#!/bin/sh\n.*?)```", f.read(), re.S)
@@ -100,7 +100,7 @@ go(first, "the first commit", True, *COMMIT)
 
 # --- messages without an editor: git keeps every line, so every line is checked
 r = new("message")
-go(r, "-m", False, "commit", "-q", "-m", "a Zubat", shows=b"commit-msg: forbidden identifier on line 1: a Zubat\ncommit-msg: 1 message line(s) match a forbidden pattern. Reword the message.\n")
+go(r, "-m", False, "commit", "-q", "-m", "a Zubat", shows=b"commit-msg: forbidden identifier (group \"all\") on line 1: a Zubat\ncommit-msg: 1 message line(s) match a forbidden pattern. Reword the message.\n")
 go(r, "-m with a comment line", False, "commit", "-q", "-m", "#qvornak", shows=b"line 1")
 go(r, "a cut line in -m", False, "commit", "-q", "-m", f"a\n\n#{CUT}\nqvornak", shows=b"line 4")
 go(r, "a cut line in -m with -v", False, "commit", "-q", "-v", "-m", f"a\n\n#{CUT}\nqvornak", shows=b"line 4")
@@ -201,12 +201,12 @@ executable(r.path + "/forbidden-patterns-git-hook", "#!/bin/sh\necho the file of
 for path in ({"PATH": ""}, {"PATH": "/usr/bin:/bin"}):
     p = subprocess.run(["/bin/sh", ".git/hooks/pre-commit"], cwd=r.path, env={"HOME": C.work + "/empty", **path}, capture_output=True)
     C.ok(f"{path}: a program in the repository itself never runs", p.returncode == 127 and not p.stdout and NOT_INSTALLED in p.stderr, p)
-r = new("refused", "(a)\\1\n")
+r = new("refused", "(a)\\1")
 go(r, "a refused pattern", False, *COMMIT, shows=b"it has a back-reference")
 os.unlink(r.path + "/.git/hooks/pre-commit")
-go(r, "a refused pattern for commit-msg", False, *COMMIT, shows=b"commit-msg: the pattern on line 1 of the forbidden-patterns file cannot be used: it has a back-reference.\ncommit-msg: checking the message failed, refusing the commit.\n")
-r.set_patterns("")
-go(r, "no patterns for commit-msg", False, *COMMIT, shows=b"commit-msg: the forbidden-patterns file holds no patterns, refusing to check the message.\n")
+go(r, "a refused pattern for commit-msg", False, *COMMIT, shows=b"commit-msg: the forbidden-patterns file cannot be used. Line 3, in the group \"all\": it has a back-reference.\ncommit-msg: checking the message failed, refusing the commit.\n")
+r.set_patterns(b"")
+go(r, "no patterns for commit-msg", False, *COMMIT, shows=b"commit-msg: the forbidden-patterns file cannot be used. Line 1: the file has no groups.\ncommit-msg: the file looks like this:\n")
 r.git("config", "--unset", "hooks.forbiddenPatternsFile")
 go(r, "no setting for commit-msg", False, *COMMIT, shows=b"commit-msg: no forbidden-patterns file, refusing to check the message.\n")
 C.finish()

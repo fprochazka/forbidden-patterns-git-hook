@@ -88,7 +88,7 @@ def quoted(path):
 hits_seen = 0
 for seed in range(first, first + count):
     r = random.Random(seed)
-    repo = Repo(f"{C.work}/{seed}", "# invented names\n\n" + "\n".join(PATTERNS) + r.choice(["", "\n"]))
+    repo = Repo(f"{C.work}/{seed}", "\n".join(PATTERNS))
     base, serial = {}, 0
     for name in r.sample(NAMES, r.randint(0, 3)):
         base[name.encode()] = [line(r, 1000 * len(base) + i + 1000, r.random() < 0.1) for i in range(r.randint(0, 14))]

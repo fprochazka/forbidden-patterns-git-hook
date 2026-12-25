@@ -15,6 +15,7 @@ panic-for-tests = []
 memchr = "2.8.4"
 regex-automata = { version = "0.4.19", default-features = false, features = ["std", "syntax", "hybrid", "perf-inline"] }
 regex-syntax = { version = "0.8.12", default-features = false, features = ["std", "unicode-case"] }
+toml = { version = "1.2.3", default-features = false, features = ["std", "parse"] }
 
 [lints.rust]
 unsafe_code = "forbid"

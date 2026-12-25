@@ -2,16 +2,17 @@
 
 use crate::git::Git;
 use crate::matcher::Matcher;
+use regex_automata::PatternID;
 use std::collections::HashSet;
 
 /// Names one directory that may be published although its name matches. It counts as if HEAD had it already.
 const ALLOW: &str = "FORBIDDEN_PATTERNS_ALLOW_DIR";
 
-/// Returns the new paths that match, `added` being a list with a NUL after each path.
-pub fn search(added: &[u8], matcher: &mut Matcher) -> Result<Vec<Vec<u8>>, String> {
+/// Returns the new paths that match, with the group of the match, `added` being a list with a NUL after each path.
+pub fn search(added: &[u8], matcher: &mut Matcher) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut found = vec![];
     for path in added.split(|b| *b == 0).filter(|path| !path.is_empty()) {
-        if matches(path, matcher)? {
+        if find(path, matcher)?.is_some() {
             found.push(path);
         }
     }
@@ -30,8 +31,8 @@ pub fn search(added: &[u8], matcher: &mut Matcher) -> Result<Vec<Vec<u8>>, Strin
     let mut blocked = vec![];
     for path in found {
         let new = slashes(path).rev().find(|at| known.contains(&path[..*at])).map_or(path, |at| &path[at + 1..]);
-        if matches(new, matcher)? {
-            blocked.push(path.to_vec());
+        if let Some(group) = find(new, matcher)? {
+            blocked.push((matcher.name(group).to_string(), path.to_vec()));
         }
     }
     Ok(blocked)
@@ -42,13 +43,14 @@ fn slashes(path: &[u8]) -> impl DoubleEndedIterator<Item = usize> {
 }
 
 /// Each component is searched as a line, so that `^` and `$` stand for its start and end, and the whole path as one line.
-fn matches(path: &[u8], matcher: &mut Matcher) -> Result<bool, String> {
+fn find(path: &[u8], matcher: &mut Matcher) -> Result<Option<PatternID>, String> {
     for part in path.split(|b| matches!(b, b'/' | b'\n')).chain([path]) {
-        if matcher.is_match(part)? {
-            return Ok(true);
+        let group = matcher.find(part)?;
+        if group.is_some() {
+            return Ok(group);
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 fn directories_of_head() -> Result<HashSet<Vec<u8>>, String> {
