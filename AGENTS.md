@@ -39,7 +39,7 @@ tests/run.sh python3 tests/test_commits.py                  # one of them, again
 
 ## Proof against grep
 
-Run this after every change of `src/pattern.rs` or `src/matcher.rs`, and after an upgrade of grep or glibc. It is not part of CI, because it depends on both versions. It was green with GNU grep 3.11 and glibc 2.39.
+Run this after every change of `src/pattern.rs` or `src/matcher.rs`, and after an upgrade of grep or glibc. It was green with GNU grep 3.11 and glibc 2.39, the versions of the CI runner. CI runs it on every push too: every character, 5,000 fixed random patterns, and 5,000 that change with every run. The last line of the output names the seeds, so `tests/run.sh python3 tests/fuzz.py <first seed> 5000` repeats a failure.
 
 ```shell
 cargo build --release --example matching_lines

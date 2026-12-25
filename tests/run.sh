@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/run.sh [command...]: runs the command, or without one all Python tests, in one systemd scope with 4 GB of memory, no
-# swap, 400 processes and 5 minutes. A broken test then ends itself and not the computer. The tests refuse to run without it.
+# swap, 400 processes and 5 minutes, or CAP_SECONDS. A broken test then ends itself and not the computer. The tests refuse to run without it.
 #
 # In a system without a user session, such as a CI runner, CAP_SCOPE="sudo systemd-run --uid=$(id -u)" starts the scope.
 set -euo pipefail
@@ -20,4 +20,4 @@ fi
 
 [ $# -gt 0 ] || set -- python3 tests/all.py
 # shellcheck disable=SC2086 # the scope command is a list of words
-exec ${CAP_SCOPE:-systemd-run --user} --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p TasksMax=400 -p RuntimeMaxSec=300 -- bash tests/run.sh --in-scope "$@"
+exec ${CAP_SCOPE:-systemd-run --user} --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p TasksMax=400 -p RuntimeMaxSec="${CAP_SECONDS:-300}" -- bash tests/run.sh --in-scope "$@"

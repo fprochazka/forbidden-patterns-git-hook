@@ -14,8 +14,33 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      # The runner has no systemd user session, so the memory limit of the tests comes from the system one.
+      - run: echo "CAP_SCOPE=sudo env HOME=$HOME PATH=$PATH CI=true systemd-run --uid=$(id -u)" >>"$GITHUB_ENV"
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
       - run: cargo test --locked
+      - run: tests/run.sh
+
+  grep:
+    name: grep, ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: every character
+            command: exhaustive.py
+          - name: fixed random patterns
+            command: fuzz.py 0 5000
+          # Other patterns in every run. The last line of the output names the seeds, and a new attempt of the run repeats them.
+          - name: new random patterns
+            command: fuzz.py ${{ github.run_id }}0000 5000
+    steps:
+      - uses: actions/checkout@v4
       # The runner has no systemd user session, so the memory limit of the tests comes from the system one.
-      - run: CAP_SCOPE="sudo env HOME=$HOME PATH=$PATH systemd-run --uid=$(id -u)" tests/run.sh
+      - run: echo "CAP_SCOPE=sudo env HOME=$HOME PATH=$PATH CI=true systemd-run --uid=$(id -u)" >>"$GITHUB_ENV"
+      - run: sudo locale-gen en_US.UTF-8 cs_CZ.UTF-8
+      - run: grep --version | head -1; ldd --version | head -1
+      - run: cargo build --release --locked --example matching_lines
+      - run: CAP_SECONDS=1200 tests/run.sh python3 tests/${{ matrix.command }}

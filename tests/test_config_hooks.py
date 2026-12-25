@@ -8,7 +8,7 @@ from common import *
 VERSION = subprocess.run(["git", "--version"], capture_output=True, text=True, check=True).stdout.split()[2]
 if tuple(int(n) for n in VERSION.split(".")[:2]) < (2, 54):
     print(f"SKIPPED config hooks: git {VERSION} is older than 2.54 and has no hooks in the config")
-    sys.exit(0)
+    sys.exit("RED: CI must run these tests" if os.environ.get("CI") else 0)
 
 C = Checks("config hooks")
 with open(ROOT + "/README.md") as f:
